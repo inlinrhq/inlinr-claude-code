@@ -22,9 +22,9 @@ ways can track a cloud session and the plugin sees only its own: the
 environment's setup line, and the inlinr connector (the inlinr-cloud
 plugin's hooks call it through claude.ai).
 
-- If you have a `session_status` tool from the inlinr connector (its server
-  may be named `inlinr` or `claude_ai_inlinr`; load it first if it is
-  deferred), call it with the
+- If you have a `session_status` tool from the inlinr connector (whatever
+  its server is named: `inlinr`, `claude_ai_inlinr`, or the inlinr-cloud
+  plugin's; load it first if it is deferred), call it with the
   `Session` id from the output and show its answer next to the plugin's: it
   says whether inlinr holds this session, which way tracks it, and the time
   of the session, today and this week.
