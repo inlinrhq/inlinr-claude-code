@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "inlinr",
+            "server": "plugin:inlinr-cloud:inlinr",
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
@@ -23,7 +23,7 @@
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "inlinr",
+            "server": "plugin:inlinr-cloud:inlinr",
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
@@ -44,7 +44,7 @@
         "hooks": [
           {
             "type": "mcp_tool",
-            "server": "inlinr",
+            "server": "plugin:inlinr-cloud:inlinr",
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",

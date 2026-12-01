@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "inlinr": {
+      "type": "http",
+      "url": "https://inlinr.com/api/mcp"
+    }
+  }
+}

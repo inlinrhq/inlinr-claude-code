@@ -1,17 +1,22 @@
 # inlinr-cloud
 
-Install: download it from https://inlinr.com/inlinr-cloud.zip and upload it
-to the plugins of your claude.ai account. Anthropic's plugin directory accepts
-`mcp_tool` hooks only from organizations it has verified, so the plugin is not
-listed there. inlinr.com builds that zip from its own copy of these files
-(`src/lib/cloud/companion.ts` in inlinr-web): change both together.
+Tracks your Claude Code cloud sessions on inlinr.com, with no token and no
+network setting. It brings the inlinr connector with it.
 
-The companion of the `inlinr` plugin for Claude Code cloud sessions tracked
-through the inlinr connector, with no token anywhere.
+1. On claude.ai, Plugins → Add → Add a marketplace:
+   `inlinrhq/inlinr-claude-code`.
+2. Add `inlinr-cloud` from it (and `inlinr`, for the `/inlinr:*` commands).
+3. Connect it to inlinr.com once: in the plugin's Connectors tab, sign in
+   and allow it.
 
-1. On claude.ai, Settings → Connectors: add a custom connector named
-   `inlinr`, URL `https://inlinr.com/api/mcp`, and allow it on inlinr.com.
-2. Upload `inlinr-cloud` to your claude.ai account (above).
+A marketplace plugin updates itself. Anthropic's plugin directory accepts
+`mcp_tool` hooks only from organizations it has verified, so the plugin is
+not listed there yet.
+
+`.mcp.json` declares the connector: the remote MCP server
+`https://inlinr.com/api/mcp`, named `inlinr`. Claude Code names a plugin's
+server `plugin:<plugin>:<server>`, so the hooks call
+`plugin:inlinr-cloud:inlinr`.
 
 Its hooks (`mcp_tool`) call the connector's `record_activity`: on each
 prompt and when Claude stops, with the session id and its folder, and after
@@ -25,6 +30,15 @@ When inlinr.com's setup line also runs in the environment (its network must
 allow inlinr.com), it sends the session's own beats (tokens, model, branch
 too) and inlinr.com keeps those instead.
 
-It is a plugin of its own because a hook that names a connector you have not
-added shows "MCP server 'inlinr' not connected" on every turn: install it only
-with the connector.
+## The zip, for a connector added by hand
+
+inlinr.com also serves https://inlinr.com/inlinr-cloud.zip, built from its own
+copy of these files (`src/lib/cloud/companion.ts` in inlinr-web). That copy
+has no `.mcp.json`: its hooks call a connector named `inlinr` that the person
+added on claude.ai (Settings → Connectors, a custom connector with the URL
+above). An uploaded zip never updates. A change to the hooks' input changes
+both copies together; the server name is the one place they differ.
+
+It is a plugin of its own, apart from `inlinr`, because a hook that names a
+connector that is not there shows "MCP server '…' not connected" on every
+turn: `inlinr` stays usable on its own.
