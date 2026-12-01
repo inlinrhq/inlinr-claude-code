@@ -48,7 +48,7 @@ export function cloudNotice(
     return [
       "inlinr: this Claude Code cloud session cannot reach inlinr.com (time tracking): the network access of its environment does not allow that domain, so its time is not sent.",
       "Mention this to the user once, briefly, at a natural point in your first reply.",
-      "To fix it: on claude.ai/code, open the settings of this cloud environment (the gear beside it), set its network access to Custom and add inlinr.com to the allowed domains; the next session is tracked. Or, with no network setting at all: add the inlinr connector on claude.ai (Settings, Connectors, a custom connector named inlinr with the URL https://inlinr.com/api/mcp) and the inlinr-cloud plugin.",
+      "To fix it: on claude.ai/code, open the settings of this cloud environment (the gear beside it), set its network access to Custom and add inlinr.com to the allowed domains; the next session is tracked. Or, with no network setting at all: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com; the plugin brings the inlinr connector.",
     ].join(" ");
   const why =
     state === "refused"
@@ -62,8 +62,8 @@ export function cloudNotice(
       ? `To track this environment again: ${line}`
       : [
           "Two ways to track it.",
-          `If you have a tool from an MCP server named inlinr (claim_session), the inlinr connector is already added: the user only needs to add the inlinr-cloud plugin to their claude.ai account, next to this one (from the inlinr marketplace, github.com/inlinrhq/inlinr-claude-code), and every cloud session is tracked with no token.`,
-          `Otherwise, either add the inlinr connector on claude.ai (Settings, Connectors, a custom connector named inlinr with the URL https://inlinr.com/api/mcp) and install inlinr-cloud, or ${line}`,
+          `With no token and no network setting: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com. The plugin brings the inlinr connector (if the user already added a connector named inlinr by hand, claude.ai attaches it) and every cloud session is then tracked.`,
+          `Or, for one environment: ${line}`,
         ].join(" "),
     "Never ask the user to paste the line or a token into this chat.",
   ].join(" ");
