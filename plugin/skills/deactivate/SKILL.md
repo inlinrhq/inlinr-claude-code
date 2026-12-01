@@ -4,7 +4,15 @@ description: Stop inlinr tracking on this machine, for Claude Code only or for t
 disable-model-invocation: true
 ---
 
-The connection is the machine's, shared with the inlinr extension for VS Code
+In a Claude Code cloud session, say this first and run nothing unless the
+user still wants it: a pause holds for this container only, which is gone
+after the session (a setup line installs inlinr again in the next one). To
+stop tracking cloud sessions, they remove the setup line from the
+environment's Setup script (claude.ai/code, the gear beside the
+environment), and turn off the inlinr connector in claude.ai's Settings →
+Connectors, or remove inlinr cloud from their plugins there.
+
+On a machine: the connection is the machine's, shared with the inlinr extension for VS Code
 (Cursor, Windsurf) and the `inlinr` command. Stopping means one of two things,
 so first ask the user which one they want, in these words:
 

@@ -335,6 +335,25 @@ export function hasClaudeCodeHooks(home: string): boolean {
 }
 
 /**
+ * Does Claude Code run the sync from inlinr.com's setup line? Its hooks
+ * (`cloud-setup.sh` in inlinr-web) run `~/.inlinr/claude-code.js`, without
+ * our mark.
+ */
+export function hasSetupLineHooks(home: string): boolean {
+  const settings = readSettings(join(home, "settings.json"));
+  if (!settings.ok) return false;
+  return Object.values(hooksOf(settings.value)).some(
+    (groups) =>
+      Array.isArray(groups) &&
+      groups.some((g) =>
+        (g?.hooks ?? []).some(
+          (h) => h.command?.includes(".inlinr/claude-code.js") ?? false,
+        ),
+      ),
+  );
+}
+
+/**
  * The newest inlinr bundle Claude Code has installed as a plugin, from its
  * cache (`plugins/cache/<marketplace>/inlinr/<version>/`), or null.
  */

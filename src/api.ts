@@ -235,6 +235,12 @@ export function toHeartbeats(
    * when this read finds one.
    */
   memory: { home?: string } = {},
+  /**
+   * Where work outside any repository goes, or null to skip it: a cloud
+   * session's `scratch` (sync.ts). On a machine such a folder is often the
+   * parent of several repositories, and skipped.
+   */
+  outside: Repo | null = null,
 ): Heartbeat[] {
   const plugin = `claude-code-inlinr/${pluginVersion}`;
   const base = {
@@ -282,9 +288,10 @@ export function toHeartbeats(
   };
 
   const edits = coalesceEdits(session.edits).flatMap((edit) => {
-    const repo = attach(
-      resolve(dirname(edit.path)) ?? (edit.cwd ? resolve(edit.cwd) : null),
-    );
+    const repo =
+      attach(
+        resolve(dirname(edit.path)) ?? (edit.cwd ? resolve(edit.cwd) : null),
+      ) ?? outside;
     return repo ? [{ edit, repo }] : [];
   });
 
@@ -306,7 +313,9 @@ export function toHeartbeats(
 
   // Activity in a directory with no repository — the parent folder of
   // several — goes to the repository the session was editing nearest in
-  // time. Without any edit to go by, there is nothing to attribute it to.
+  // time. Without any edit to go by, there is nothing to attribute it to,
+  // except in a cloud session: the session's repository from an earlier
+  // read, else `outside`.
   const nearestEdit = (at: number): Repo | null => {
     let best: Repo | null = null;
     let bestGap = Number.POSITIVE_INFINITY;
@@ -324,7 +333,10 @@ export function toHeartbeats(
   for (const a of session.activity) {
     const at = Date.parse(a.at);
     if (Number.isNaN(at)) continue;
-    const repo = attach(a.cwd ? resolve(a.cwd) : null) ?? nearestEdit(at);
+    const repo =
+      attach(a.cwd ? resolve(a.cwd) : null) ??
+      nearestEdit(at) ??
+      (outside ? (homeRepo() ?? outside) : null);
     if (!repo) continue;
     // By project: an attached copy shares its repository's minute.
     const key = `${repo.remote}|${repo.project}|${Math.floor(at / ACTIVITY_WINDOW_MS)}`;

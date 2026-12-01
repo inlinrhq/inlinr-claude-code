@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import {
   type CodexState,
   emptyCodexState,
@@ -6,7 +7,7 @@ import {
   parseCodex,
   parseGemini,
 } from "../agents";
-import { hideNames, sendHeartbeats, toHeartbeats } from "../api";
+import { hideNames, type Repo, sendHeartbeats, toHeartbeats } from "../api";
 import {
   type Config,
   machineBehavior,
@@ -18,6 +19,7 @@ import {
 } from "../config";
 import { repoResolver } from "../repo";
 import { hasNew, readFrom, sessionFiles } from "../sessions";
+import { SCRATCH_PROJECT } from "../temporary";
 import { isEmpty, parseTranscript, type Session } from "../transcript";
 import { VERSION } from "../version";
 import { cloudSession } from "./cloud";
@@ -85,6 +87,13 @@ export async function sync(
   const files: Config["files"] = {};
   const beats = [];
   const resolve = repoResolver();
+  // A cloud session that works in no repository (a project's thread with
+  // none) is counted in `scratch`, as inlinr.com's connector counts it: its
+  // container is nobody's parent folder of repositories.
+  const outside: Repo | null =
+    process.env.CLAUDE_CODE_REMOTE === "true"
+      ? { remote: "", project: SCRATCH_PROJECT, root: homedir(), branch: "" }
+      : null;
 
   for (const t of all) {
     const state = config.files[t.key];
@@ -143,7 +152,7 @@ export async function sync(
     if (!session || isEmpty(session)) continue;
 
     const memory = { home: state?.home };
-    beats.push(...toHeartbeats(session, resolve, VERSION, memory));
+    beats.push(...toHeartbeats(session, resolve, VERSION, memory, outside));
     if (kept && memory.home) kept.home = memory.home;
   }
 
