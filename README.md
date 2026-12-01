@@ -174,7 +174,9 @@ companion plugin `inlinr-cloud`:
 1. On claude.ai, Plugins → Add → Add a marketplace:
    `inlinrhq/inlinr-claude-code`.
 2. Add this plugin and `inlinr-cloud` from it.
-3. In `inlinr-cloud`'s Connectors tab, connect it to inlinr.com once.
+3. Right away, Finish setup on `inlinr-cloud` and connect `inlinr` to
+   inlinr.com: until then its hooks fail ("MCP server 'inlinr' not
+   connected") and nothing is tracked.
 
 `inlinr-cloud` (0.3.0) declares the connector (`cloud/.mcp.json`, the remote
 server `https://inlinr.com/api/mcp`) and has `mcp_tool` hooks that call its
@@ -183,8 +185,9 @@ Write or MultiEdit (the file's path, its GitHub repository, its line counts;
 never its content). claude.ai makes those calls, not the container, so the
 session is tracked even when its environment's network access does not allow
 inlinr.com, which is the default. A connector added by hand (a custom
-connector named `inlinr`) goes with the zip inlinr.com serves instead, whose
-hooks call it by that name.
+connector named `inlinr`) is the same connector: claude.ai attaches it to
+`inlinr-cloud` instead of adding a second. The zip inlinr.com serves holds the
+same hooks without `.mcp.json`.
 
 When the container does reach inlinr.com, this plugin also sends the
 session's own beats, with the session id in `x-inlinr-session` instead of a

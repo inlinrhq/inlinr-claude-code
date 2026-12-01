@@ -6,17 +6,23 @@ network setting. It brings the inlinr connector with it.
 1. On claude.ai, Plugins → Add → Add a marketplace:
    `inlinrhq/inlinr-claude-code`.
 2. Add `inlinr-cloud` from it (and `inlinr`, for the `/inlinr:*` commands).
-3. Connect it to inlinr.com once: in the plugin's Connectors tab, sign in
-   and allow it.
+3. Right away, connect it to inlinr.com: Finish setup on the plugin, then
+   Connect beside `inlinr`, sign in and allow it. Until then each hook fails
+   ("MCP server 'inlinr' not connected"); the turn goes on, but nothing is
+   tracked.
 
-A marketplace plugin updates itself. Anthropic's plugin directory accepts
+For cloud sessions only: in Claude Code on your machine, use `inlinr`.
+
+A marketplace plugin updates itself (claude.ai can take a few minutes; Manage
+marketplaces, then Check for updates, forces it). Anthropic's plugin directory accepts
 `mcp_tool` hooks only from organizations it has verified, so the plugin is
 not listed there yet.
 
 `.mcp.json` declares the connector: the remote MCP server
 `https://inlinr.com/api/mcp`, named `inlinr`. claude.ai adds it to the
-account as a connector of that name (or reuses one already added by hand
-with the same address), and a cloud session reaches it as `inlinr`, through
+account as a connector of that name (seen on 1/12/2026: an account that
+already had a custom connector `inlinr` with the same address got that one
+attached to the plugin, not a second), and a cloud session reaches it as `inlinr`, through
 claude.ai: the hooks call `inlinr`, never `plugin:inlinr-cloud:inlinr`, a
 copy Claude Code would connect from the container itself (checked in a cloud
 session on 1/12/2026: refused by the network, "not connected").
@@ -39,8 +45,9 @@ inlinr.com also serves https://inlinr.com/inlinr-cloud.zip, built from its own
 copy of these files (`src/lib/cloud/companion.ts` in inlinr-web). That copy
 has no `.mcp.json`: its hooks call a connector named `inlinr` that the person
 added on claude.ai (Settings → Connectors, a custom connector with the URL
-above). An uploaded zip never updates. A change to the hooks' input changes
-both copies together; the server name is the one place they differ.
+above). An uploaded zip never updates. Both copies call `inlinr`: a change to
+the hooks' input changes both together, and `.mcp.json` is the one place they
+differ.
 
 It is a plugin of its own, apart from `inlinr`, because a hook that names a
 connector that is not there shows "MCP server '…' not connected" on every
