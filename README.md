@@ -82,9 +82,9 @@ in `cmd.exe` either. Claude Code substitutes `${CLAUDE_PLUGIN_ROOT}` for us.
 | Command | What it does |
 |---|---|
 | `/inlinr:activate` | Connect this machine. Opens a page, you approve it there. |
-| `/inlinr:status` | Which build is running, whether it is connected, when it last synced, how many transcripts are in scope. |
+| `/inlinr:status` | Which build is running, whether it is connected, when it last synced, how many transcripts are in scope. In a cloud session: which way tracks it, the setup line or the inlinr connector, and, with the connector, the session's time, today's and the week's. |
 | `/inlinr:deactivate` | Pause Claude Code tracking here, or disconnect the machine (asks which). |
-| `/inlinr:cloud` | How to track Claude Code cloud sessions: the setup line from inlinr.com. See [Cloud sessions](#cloud-sessions). |
+| `/inlinr:cloud` | How to track Claude Code cloud sessions: the inlinr connector first, then the setup line from inlinr.com. Connects nothing. See [Cloud sessions](#cloud-sessions). |
 | `/inlinr:upgrade <package> [version]` | Upgrade an npm dependency: reads its breaking changes, migration guides and advisories from inlinr, finds where the code uses it, upgrades, fixes and runs your checks. Only the package name and the two versions are sent. |
 
 You do not have to type them. Ask Claude in plain words ("is inlinr
@@ -196,6 +196,26 @@ Claude so at its start: Claude offers to install `inlinr-cloud` when the
 connector is already there, or else the connector or the setup line. A
 session tracked by a setup line that cannot reach inlinr.com says so too
 (0.8.3), and how to allow it.
+
+### What the commands say in a cloud session
+
+Nothing signs in from a cloud session: a container is gone after it, and
+would leave one device per session. So, from 0.11.0:
+
+- `/inlinr:status` shows both ways and which one tracks this session: the
+  setup line when its beats reach inlinr.com, else the connector when
+  `inlinr-cloud` is installed, else neither, with `/inlinr:cloud` as the
+  way out. With the connector added, Claude also calls its read-only
+  `session_status` tool: whether inlinr holds this session, by which way,
+  and the time of the session, today and this week. It never proposes
+  `claude plugin update` there: plugins come from the claude.ai account.
+- `/inlinr:activate` and `/inlinr:cloud` print the two ways, the connector
+  first, and change nothing.
+- `/inlinr:deactivate` says a pause holds for the container only, and where
+  each way is turned off.
+- A session that works in no repository (a project's thread with none) is
+  counted in a project named `scratch`, by this plugin as by the connector
+  (inlinr-web from THI-2523), instead of nowhere.
 
 `INLINR_TOKEN` still works on any machine nobody activates by hand, such as a
 CI runner: it is used only when the machine has no token of its own. The older
@@ -338,11 +358,14 @@ writes on your machine — and from Codex's and Gemini CLI's session files:
 | Lines added / removed per edit | The code itself |
 | Input / output / cache token counts | Your prompts |
 | Model name, session id | Assistant responses |
-| Repository remote and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository |
+| Repository remote and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository, on a machine |
 | When the session was active, to the minute | |
 
-Work that cannot be tied to any git repository is skipped — there is no
-project to attribute it to. A repository with no remote (local only, or not
+Work that cannot be tied to any git repository is skipped on a machine:
+there is no project to attribute it to, and such a folder is often the
+parent of several repositories. In a cloud session (0.11.0) it goes to the
+session's repository when it has one, else to a project named `scratch`:
+a file there is sent by its name alone, never its folders. A repository with no remote (local only, or not
 pushed yet) is tracked under its folder's name; the path is never sent.
 When the same session also works in a repository with a remote, its time
 goes to that repository instead: it is an agent's copy of it (a worktree
@@ -373,9 +396,8 @@ Turn it off with `error_reports = false` under `[behavior]` in
 connected, when it last synced, how many transcripts have something new, and
 whether errors have been logged.
 
-**Cloud sessions do not show up.** Check that the environment has
-`INLINR_TOKEN`, that `inlinr.com` is in its network allowlist, and that the
-session has a single repository whose `.claude/settings.json` has the hooks.
+**Cloud sessions do not show up.** Run `/inlinr:status` in one: its
+`Tracked` line says which way tracks it, or why neither does.
 
 ## License
 

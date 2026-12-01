@@ -137,10 +137,21 @@ cloud/            # inlinr-cloud: mcp_tool hooks calling the connector's record_
   `folder-project.ts` sends `scratch` for a temporary folder (it has no
   session).
 - Work outside any git repository is skipped (no project to put it in; it
-  is often the parent folder of several). A repository with no remote is
+  is often the parent folder of several), except in a cloud session
+  (`CLAUDE_CODE_REMOTE=true`): there it goes to the session's repository
+  from an earlier read, else to `scratch`, as the connector does
+  (`outside` in `toHeartbeats`; a file there goes by its name alone). A repository with no remote is
   sent as `project`, its folder's name (needs inlinr-web with `project`).
   `origin` first, else the first remote: the same rule as the CLI and the
   extension.
+- In a cloud session no command signs in. `status` shows both ways (the
+  setup line: a token and hooks running `~/.inlinr/claude-code.js`,
+  `hasSetupLineHooks`; the connector: `companionInstalled`) and which one
+  tracks the session (`cloudVerdict`); the status skill then calls the
+  connector's read-only `session_status` when Claude has it. `activate`
+  and `cloud` print `cloudSteps`, the connector first. The skills never
+  offer `claude plugin update` there: plugins come from the claude.ai
+  account.
 
 ## Releasing
 

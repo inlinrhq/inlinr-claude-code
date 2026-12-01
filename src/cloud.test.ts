@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cloudSession, companionInstalled } from "./commands/cloud";
+import {
+  cloudSession,
+  cloudVerdict,
+  companionInstalled,
+} from "./commands/cloud";
 
 const SID = "7F340819-9c47-5753-86be-5427af8f0e22";
 
@@ -65,5 +69,67 @@ describe("companionInstalled", () => {
       JSON.stringify({ plugins: { "inlinr@inlinr": [{}] } }),
     );
     expect(companionInstalled(d)).toBe(false);
+  });
+});
+
+describe("cloudVerdict", () => {
+  test("says paused first, never not tracked", () => {
+    const text = cloudVerdict({
+      paused: true,
+      setupLine: true,
+      reachable: true,
+      companion: false,
+    });
+    expect(text).toMatch(/^paused/);
+  });
+
+  test("names the setup line when its beats get through", () => {
+    expect(
+      cloudVerdict({
+        paused: false,
+        setupLine: true,
+        reachable: true,
+        companion: false,
+      }),
+    ).toMatch(/^by the setup line/);
+    expect(
+      cloudVerdict({
+        paused: false,
+        setupLine: true,
+        reachable: true,
+        companion: true,
+      }),
+    ).toContain("the connector steps aside");
+  });
+
+  test("names the connector when inlinr-cloud is there and the line is not", () => {
+    expect(
+      cloudVerdict({
+        paused: false,
+        setupLine: false,
+        reachable: null,
+        companion: true,
+      }),
+    ).toMatch(/^by the inlinr connector/);
+    expect(
+      cloudVerdict({
+        paused: false,
+        setupLine: true,
+        reachable: false,
+        companion: true,
+      }),
+    ).toContain("cannot reach inlinr.com");
+  });
+
+  test("points at /inlinr:cloud, never at /inlinr:activate", () => {
+    for (const ways of [
+      { paused: false, setupLine: false, reachable: null, companion: false },
+      { paused: false, setupLine: true, reachable: false, companion: false },
+    ]) {
+      const text = cloudVerdict(ways);
+      expect(text).toMatch(/^not tracked/);
+      expect(text).toContain("/inlinr:cloud");
+      expect(text).not.toContain("activate");
+    }
   });
 });

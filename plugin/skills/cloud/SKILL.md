@@ -1,6 +1,6 @@
 ---
 name: cloud
-description: Track Claude Code cloud (web) sessions on inlinr. Use when the user asks to track cloud or web sessions.
+description: Track Claude Code cloud (web) sessions on inlinr. Use when the user asks to track cloud or web sessions, or when inlinr:status says a cloud session is not tracked.
 ---
 
 Run this exact command:
@@ -9,9 +9,21 @@ Run this exact command:
 node "${CLAUDE_PLUGIN_ROOT}/dist/index.js" activate --cloud
 ```
 
-It returns at once and prints the steps: get the setup line in inlinr's
-Settings → Editors, then paste it into the Setup script of a cloud environment
-the user alone uses, on claude.ai/code. Give the user those steps and the link.
+It returns at once, connects nothing and prints the two ways. Give the user
+both, in that order:
+
+1. **The inlinr connector**, once for their claude.ai account: add the
+   custom connector, then the inlinr-cloud plugin from the inlinr
+   marketplace. No token, no network setting, every environment.
+   If you already have the inlinr connector's `session_status` tool, the
+   connector is added: only inlinr-cloud may be missing.
+2. **A setup line**, once per environment, made in inlinr's Settings →
+   Editors and pasted into the environment's Setup script. It also sends
+   tokens and the model, and needs inlinr.com in the allowed domains when
+   the network access is Custom.
+
+Also say that a session working in no repository is counted in a project
+named scratch.
 
 The line holds a token. Never ask the user to paste it, or any token, into
 this chat, and never write it into a file of the repository: it belongs in the
