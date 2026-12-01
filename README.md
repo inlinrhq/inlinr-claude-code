@@ -214,8 +214,8 @@ would leave one device per session. So, from 0.11.0:
 - `/inlinr:deactivate` says a pause holds for the container only, and where
   each way is turned off.
 - A session that works in no repository (a project's thread with none) is
-  counted in a project named `scratch`, by this plugin as by the connector,
-  instead of nowhere.
+  counted in a project named `scratch`, by this plugin as by the connector
+  (inlinr-web from THI-2523), instead of nowhere.
 
 `INLINR_TOKEN` still works on any machine nobody activates by hand, such as a
 CI runner: it is used only when the machine has no token of its own. The older
@@ -358,11 +358,14 @@ writes on your machine — and from Codex's and Gemini CLI's session files:
 | Lines added / removed per edit | The code itself |
 | Input / output / cache token counts | Your prompts |
 | Model name, session id | Assistant responses |
-| Repository remote and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository |
+| Repository remote and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository, on a machine |
 | When the session was active, to the minute | |
 
-Work that cannot be tied to any git repository is skipped — there is no
-project to attribute it to. A repository with no remote (local only, or not
+Work that cannot be tied to any git repository is skipped on a machine:
+there is no project to attribute it to, and such a folder is often the
+parent of several repositories. In a cloud session (0.11.0) it goes to the
+session's repository when it has one, else to a project named `scratch`:
+a file there is sent by its name alone, never its folders. A repository with no remote (local only, or not
 pushed yet) is tracked under its folder's name; the path is never sent.
 When the same session also works in a repository with a remote, its time
 goes to that repository instead: it is an agent's copy of it (a worktree

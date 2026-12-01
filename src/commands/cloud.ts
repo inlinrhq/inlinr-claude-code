@@ -29,7 +29,9 @@ export function cloudSettingsUrl(apiUrl: string): string {
 }
 
 /** The connector's address, for claude.ai's custom connector. */
-export const CONNECTOR_URL = "https://inlinr.com/api/mcp";
+export function connectorUrl(apiUrl: string): string {
+  return `${apiUrl}/api/mcp`;
+}
 
 /** Where inlinr-cloud is added from, on claude.ai. */
 export const MARKETPLACE = "inlinrhq/inlinr-claude-code";
@@ -40,7 +42,7 @@ export function cloudSteps(apiUrl: string): string[] {
     "",
     "1. The inlinr connector, once for your claude.ai account (no token, no network setting):",
     `   a. On claude.ai, Settings → Connectors, add a custom connector named inlinr`,
-    `      with the URL ${CONNECTOR_URL}, then choose Allow on inlinr.com.`,
+    `      with the URL ${connectorUrl(apiUrl)}, then choose Allow on inlinr.com.`,
     `   b. Add the inlinr-cloud plugin: on claude.ai, Plugins, add the marketplace`,
     `      ${MARKETPLACE}, then add inlinr cloud. It updates itself.`,
     "   Every cloud session, in every environment, is then tracked: time, files and lines.",
@@ -59,6 +61,8 @@ export function cloudSteps(apiUrl: string): string[] {
 
 /** What tracks this cloud session, as far as the container can tell. */
 export type CloudWays = {
+  /** Tracking is paused in this container (the plugin's or the machine's). */
+  paused: boolean;
   /** The setup line's token is here, and its hooks run the sync. */
   setupLine: boolean;
   /** Whether inlinr.com answers from here; null when not asked. */
@@ -75,6 +79,9 @@ export type CloudWays = {
  * tool).
  */
 export function cloudVerdict(ways: CloudWays): string {
+  if (ways.paused) {
+    return "paused in this container: this plugin sends nothing until /inlinr:activate (the inlinr connector, if added, still tracks the session)";
+  }
   if (ways.setupLine && ways.reachable !== false) {
     return ways.companion
       ? "by the setup line (this plugin sends it, tokens and model included); the connector steps aside"

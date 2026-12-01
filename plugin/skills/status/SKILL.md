@@ -22,13 +22,17 @@ ways can track a cloud session and the plugin sees only its own: the
 environment's setup line, and the inlinr connector (the inlinr-cloud
 plugin's hooks call it through claude.ai).
 
-- If you have a `session_status` tool from an MCP server named `inlinr` (the
-  inlinr connector; load it first if it is deferred), call it with the
+- If you have a `session_status` tool from the inlinr connector (its server
+  may be named `inlinr` or `claude_ai_inlinr`; load it first if it is
+  deferred), call it with the
   `Session` id from the output and show its answer next to the plugin's: it
   says whether inlinr holds this session, which way tracks it, and the time
   of the session, today and this week.
 - If you have no such tool and the `Tracked` line says it is not tracked,
   say that neither way is in place, and offer the inlinr:cloud skill.
+- If you have no such tool and the `Tracked` line names the connector, say
+  that inlinr-cloud is installed but the inlinr connector does not seem to
+  be added to this claude.ai account, and offer the inlinr:cloud skill.
 - Never offer inlinr:activate there: nothing signs in from a cloud session.
 - Never run `claude plugin ...` there: plugins come from the claude.ai
   account. One added from the inlinr marketplace on claude.ai updates

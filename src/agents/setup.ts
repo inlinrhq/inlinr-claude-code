@@ -345,10 +345,14 @@ export function hasSetupLineHooks(home: string): boolean {
   return Object.values(hooksOf(settings.value)).some(
     (groups) =>
       Array.isArray(groups) &&
-      groups.some((g) =>
-        (g?.hooks ?? []).some(
-          (h) => h.command?.includes(".inlinr/claude-code.js") ?? false,
-        ),
+      groups.some(
+        (g) =>
+          Array.isArray(g?.hooks) &&
+          g.hooks.some(
+            (h) =>
+              typeof h?.command === "string" &&
+              h.command.includes(".inlinr/claude-code.js"),
+          ),
       ),
   );
 }

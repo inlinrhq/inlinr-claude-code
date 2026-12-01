@@ -120,8 +120,11 @@ export async function status(config: Config): Promise<number> {
 async function cloudStatus(config: Config): Promise<number> {
   const dir = claudeDir();
   const source = tokenSource(config);
-  const setupLine = Boolean(source) && hasSetupLineHooks(dir);
+  const hooks = hasSetupLineHooks(dir);
+  const setupLine = Boolean(source) && hooks;
   const companion = companionInstalled(dir);
+  const behavior = machineBehavior();
+  const paused = config.paused || Boolean(behavior.pausedUntil);
   const up = setupLine ? await reachable(config.apiUrl) : null;
   const session = cloudSession();
 
@@ -134,10 +137,10 @@ async function cloudStatus(config: Config): Promise<number> {
         ? up
           ? "in this environment, inlinr.com reachable"
           : "in this environment, but inlinr.com cannot be reached from here"
-        : config.paused
-          ? "paused in this container"
+        : hooks
+          ? "its hooks, but no token: the plugin sends only once the connector claims the session"
           : source
-            ? "a token, but no hook runs it"
+            ? "a token, but no setup line's hooks run it"
             : "none in this environment"
     }`,
   );
@@ -148,12 +151,8 @@ async function cloudStatus(config: Config): Promise<number> {
         : "inlinr-cloud not installed"
     }`,
   );
-  const behavior = machineBehavior();
-  if (behavior.pausedUntil) {
-    console.log("  Tracking    paused in this container; nothing is sent");
-  }
   console.log(
-    `  Tracked     ${cloudVerdict({ setupLine: setupLine && !config.paused, reachable: up, companion })}`,
+    `  Tracked     ${cloudVerdict({ paused, setupLine, reachable: up, companion })}`,
   );
   if (setupLine && config.lastSyncAt) {
     console.log(

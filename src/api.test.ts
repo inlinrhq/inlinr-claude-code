@@ -326,7 +326,7 @@ describe("toHeartbeats", () => {
   const scratch: Repo = {
     remote: "",
     project: "scratch",
-    root: "/home/user",
+    root: "",
     branch: "",
   };
 
@@ -356,6 +356,22 @@ describe("toHeartbeats", () => {
     expect(b?.project_git_remote).toBe("git@github.com:a/repo.git");
     const [alone] = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
     expect(alone?.project).toBe("scratch");
+  });
+
+  test("in a cloud session, a stray file goes to the session's repository, not scratch", () => {
+    const s = session({
+      cwd: "/home/user",
+      edits: [
+        edit("/repo/a.ts", "2026-08-01T10:00:00Z", 1, 0, "/home/user"),
+        edit("/tmp/plan.md", "2026-08-01T10:04:00Z", 2, 0, "/home/user"),
+      ],
+      activity: [act("2026-08-01T10:05:00Z", "/home/user")],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(beats.every((b) => b.project === undefined)).toBe(true);
+    expect(beats.find((b) => b.type === "app")?.project_git_remote).toBe(
+      "git@github.com:a/repo.git",
+    );
   });
 });
 

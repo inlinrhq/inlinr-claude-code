@@ -569,7 +569,7 @@ function hasSetupLineHooks(home) {
   const settings = readSettings(join3(home, "settings.json"));
   if (!settings.ok)
     return false;
-  return Object.values(hooksOf(settings.value)).some((groups) => Array.isArray(groups) && groups.some((g) => (g?.hooks ?? []).some((h) => h.command?.includes(".inlinr/claude-code.js") ?? false)));
+  return Object.values(hooksOf(settings.value)).some((groups) => Array.isArray(groups) && groups.some((g) => Array.isArray(g?.hooks) && g.hooks.some((h) => typeof h?.command === "string" && h.command.includes(".inlinr/claude-code.js"))));
 }
 function newestPluginBundle(home) {
   const cache = join3(home, "plugins", "cache");
@@ -619,7 +619,9 @@ import { join as join4 } from "node:path";
 function cloudSettingsUrl(apiUrl) {
   return `${apiUrl}/dashboard/settings?section=editors`;
 }
-var CONNECTOR_URL = "https://inlinr.com/api/mcp";
+function connectorUrl(apiUrl) {
+  return `${apiUrl}/api/mcp`;
+}
 var MARKETPLACE = "inlinrhq/inlinr-claude-code";
 function cloudSteps(apiUrl) {
   return [
@@ -627,7 +629,7 @@ function cloudSteps(apiUrl) {
     "",
     "1. The inlinr connector, once for your claude.ai account (no token, no network setting):",
     `   a. On claude.ai, Settings → Connectors, add a custom connector named inlinr`,
-    `      with the URL ${CONNECTOR_URL}, then choose Allow on inlinr.com.`,
+    `      with the URL ${connectorUrl(apiUrl)}, then choose Allow on inlinr.com.`,
     `   b. Add the inlinr-cloud plugin: on claude.ai, Plugins, add the marketplace`,
     `      ${MARKETPLACE}, then add inlinr cloud. It updates itself.`,
     "   Every cloud session, in every environment, is then tracked: time, files and lines.",
@@ -644,6 +646,9 @@ function cloudSteps(apiUrl) {
   ];
 }
 function cloudVerdict(ways) {
+  if (ways.paused) {
+    return "paused in this container: this plugin sends nothing until /inlinr:activate (the inlinr connector, if added, still tracks the session)";
+  }
   if (ways.setupLine && ways.reachable !== false) {
     return ways.companion ? "by the setup line (this plugin sends it, tokens and model included); the connector steps aside" : "by the setup line (this plugin sends it, tokens and model included)";
   }
@@ -798,7 +803,7 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
     return to ? { ...to, root: r.root, branch: r.branch || to.branch } : r;
   };
   const edits = coalesceEdits(session.edits).flatMap((edit) => {
-    const repo = attach(resolve(dirname(edit.path)) ?? (edit.cwd ? resolve(edit.cwd) : null)) ?? outside;
+    const repo = attach(resolve(dirname(edit.path)) ?? (edit.cwd ? resolve(edit.cwd) : null)) ?? (outside ? homeRepo() ?? outside : null);
     return repo ? [{ edit, repo }] : [];
   });
   const beats = edits.map(({ edit, repo }) => ({
@@ -820,6 +825,8 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
     let best = null;
     let bestGap = Number.POSITIVE_INFINITY;
     for (const { edit, repo } of edits) {
+      if (repo === outside)
+        continue;
       const gap = Math.abs(Date.parse(edit.timestamp) - at);
       if (gap < bestGap) {
         bestGap = gap;
@@ -1449,21 +1456,20 @@ async function status(config) {
 async function cloudStatus(config) {
   const dir = claudeDir();
   const source = tokenSource(config);
-  const setupLine = Boolean(source) && hasSetupLineHooks(dir);
+  const hooks = hasSetupLineHooks(dir);
+  const setupLine = Boolean(source) && hooks;
   const companion = companionInstalled(dir);
+  const behavior = machineBehavior();
+  const paused = config.paused || Boolean(behavior.pausedUntil);
   const up = setupLine ? await reachable(config.apiUrl) : null;
   const session = cloudSession();
   console.log("");
   console.log(`  Plugin      ${VERSION}`);
   if (session)
     console.log(`  Session     ${session}`);
-  console.log(`  Setup line  ${setupLine ? up ? "in this environment, inlinr.com reachable" : "in this environment, but inlinr.com cannot be reached from here" : config.paused ? "paused in this container" : source ? "a token, but no hook runs it" : "none in this environment"}`);
+  console.log(`  Setup line  ${setupLine ? up ? "in this environment, inlinr.com reachable" : "in this environment, but inlinr.com cannot be reached from here" : hooks ? "its hooks, but no token: the plugin sends only once the connector claims the session" : source ? "a token, but no setup line's hooks run it" : "none in this environment"}`);
   console.log(`  Connector   ${companion ? "inlinr-cloud installed: its hooks call the inlinr connector" : "inlinr-cloud not installed"}`);
-  const behavior = machineBehavior();
-  if (behavior.pausedUntil) {
-    console.log("  Tracking    paused in this container; nothing is sent");
-  }
-  console.log(`  Tracked     ${cloudVerdict({ setupLine: setupLine && !config.paused, reachable: up, companion })}`);
+  console.log(`  Tracked     ${cloudVerdict({ paused, setupLine, reachable: up, companion })}`);
   if (setupLine && config.lastSyncAt) {
     console.log(`  Last sync   ${new Date(config.lastSyncAt).toLocaleString()}`);
   }
@@ -1475,9 +1481,6 @@ async function cloudStatus(config) {
   console.log("");
   return 0;
 }
-
-// src/commands/sync.ts
-import { homedir as homedir6 } from "node:os";
 
 // src/agents/codex.ts
 import { posix, win32 } from "node:path";
@@ -2064,7 +2067,7 @@ async function sync(config, throttleSeconds) {
   const files = {};
   const beats = [];
   const resolve = repoResolver();
-  const outside = process.env.CLAUDE_CODE_REMOTE === "true" ? { remote: "", project: SCRATCH_PROJECT, root: homedir6(), branch: "" } : null;
+  const outside = process.env.CLAUDE_CODE_REMOTE === "true" ? { remote: "", project: SCRATCH_PROJECT, root: "", branch: "" } : null;
   for (const t of all) {
     const state = config.files[t.key];
     if (!hasNew(config, t)) {

@@ -291,7 +291,7 @@ export function toHeartbeats(
     const repo =
       attach(
         resolve(dirname(edit.path)) ?? (edit.cwd ? resolve(edit.cwd) : null),
-      ) ?? outside;
+      ) ?? (outside ? (homeRepo() ?? outside) : null);
     return repo ? [{ edit, repo }] : [];
   });
 
@@ -320,6 +320,8 @@ export function toHeartbeats(
     let best: Repo | null = null;
     let bestGap = Number.POSITIVE_INFINITY;
     for (const { edit, repo } of edits) {
+      // A stray file in no repository says nothing of where the session is.
+      if (repo === outside) continue;
       const gap = Math.abs(Date.parse(edit.timestamp) - at);
       if (gap < bestGap) {
         bestGap = gap;

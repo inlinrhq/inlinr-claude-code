@@ -15,9 +15,8 @@ both, in that order:
 1. **The inlinr connector**, once for their claude.ai account: add the
    custom connector, then the inlinr-cloud plugin from the inlinr
    marketplace. No token, no network setting, every environment.
-   If you already have tools from an MCP server named `inlinr` (such as
-   `session_status`), the connector is added: only inlinr-cloud may be
-   missing.
+   If you already have the inlinr connector's `session_status` tool, the
+   connector is added: only inlinr-cloud may be missing.
 2. **A setup line**, once per environment, made in inlinr's Settings →
    Editors and pasted into the environment's Setup script. It also sends
    tokens and the model, and needs inlinr.com in the allowed domains when

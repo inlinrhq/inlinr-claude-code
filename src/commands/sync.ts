@@ -1,4 +1,3 @@
-import { homedir } from "node:os";
 import {
   type CodexState,
   emptyCodexState,
@@ -92,7 +91,8 @@ export async function sync(
   // container is nobody's parent folder of repositories.
   const outside: Repo | null =
     process.env.CLAUDE_CODE_REMOTE === "true"
-      ? { remote: "", project: SCRATCH_PROJECT, root: homedir(), branch: "" }
+      ? // No root: such a file is sent by its name alone.
+        { remote: "", project: SCRATCH_PROJECT, root: "", branch: "" }
       : null;
 
   for (const t of all) {

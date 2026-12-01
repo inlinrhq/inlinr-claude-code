@@ -73,28 +73,58 @@ describe("companionInstalled", () => {
 });
 
 describe("cloudVerdict", () => {
+  test("says paused first, never not tracked", () => {
+    const text = cloudVerdict({
+      paused: true,
+      setupLine: true,
+      reachable: true,
+      companion: false,
+    });
+    expect(text).toMatch(/^paused/);
+  });
+
   test("names the setup line when its beats get through", () => {
     expect(
-      cloudVerdict({ setupLine: true, reachable: true, companion: false }),
+      cloudVerdict({
+        paused: false,
+        setupLine: true,
+        reachable: true,
+        companion: false,
+      }),
     ).toMatch(/^by the setup line/);
     expect(
-      cloudVerdict({ setupLine: true, reachable: true, companion: true }),
+      cloudVerdict({
+        paused: false,
+        setupLine: true,
+        reachable: true,
+        companion: true,
+      }),
     ).toContain("the connector steps aside");
   });
 
   test("names the connector when inlinr-cloud is there and the line is not", () => {
     expect(
-      cloudVerdict({ setupLine: false, reachable: null, companion: true }),
+      cloudVerdict({
+        paused: false,
+        setupLine: false,
+        reachable: null,
+        companion: true,
+      }),
     ).toMatch(/^by the inlinr connector/);
     expect(
-      cloudVerdict({ setupLine: true, reachable: false, companion: true }),
+      cloudVerdict({
+        paused: false,
+        setupLine: true,
+        reachable: false,
+        companion: true,
+      }),
     ).toContain("cannot reach inlinr.com");
   });
 
   test("points at /inlinr:cloud, never at /inlinr:activate", () => {
     for (const ways of [
-      { setupLine: false, reachable: null, companion: false },
-      { setupLine: true, reachable: false, companion: false },
+      { paused: false, setupLine: false, reachable: null, companion: false },
+      { paused: false, setupLine: true, reachable: false, companion: false },
     ]) {
       const text = cloudVerdict(ways);
       expect(text).toMatch(/^not tracked/);

@@ -140,7 +140,7 @@ cloud/            # inlinr-cloud: mcp_tool hooks calling the connector's record_
   is often the parent folder of several), except in a cloud session
   (`CLAUDE_CODE_REMOTE=true`): there it goes to the session's repository
   from an earlier read, else to `scratch`, as the connector does
-  (`outside` in `toHeartbeats`). A repository with no remote is
+  (`outside` in `toHeartbeats`; a file there goes by its name alone). A repository with no remote is
   sent as `project`, its folder's name (needs inlinr-web with `project`).
   `origin` first, else the first remote: the same rule as the CLI and the
   extension.
