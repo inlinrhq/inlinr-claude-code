@@ -53,7 +53,7 @@ export function cloudNotice(
   const why =
     state === "refused"
       ? "inlinr.com refused this cloud environment's setup line (revoked, or made by another claude.ai account), so this session is not tracked."
-      : "this Claude Code cloud session is not tracked by inlinr (time tracking): its environment has no inlinr setup line, and the inlinr-cloud plugin is not installed.";
+      : "this Claude Code cloud session is not tracked by inlinr (time tracking): its environment has no inlinr setup line, and the inlinr cloud plugin (inlinr-cloud) is not installed.";
   const line = `open ${settingsUrl}, choose Add device then Get the setup line, and paste it into the Setup script of this cloud environment (claude.ai/code, the gear beside the environment), adding inlinr.com to its allowed domains if its network access is Custom.`;
   return [
     `inlinr: ${why}`,

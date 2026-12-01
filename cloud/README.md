@@ -7,7 +7,8 @@ network setting. It brings the inlinr connector with it.
    `inlinrhq/inlinr-claude-code`.
 2. Add `inlinr-cloud` from it (and `inlinr`, for the `/inlinr:*` commands).
 3. Right away, connect it to inlinr.com: Finish setup on the plugin, then
-   Connect beside `inlinr`, sign in and allow it. Until then each hook fails
+   Connect beside `inlinr`, keep the sign-in choices claude.ai marks as
+   detected, then sign in and allow it. Until then each hook fails
    ("MCP server 'inlinr' not connected"); the turn goes on, but nothing is
    tracked.
 

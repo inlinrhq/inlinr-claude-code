@@ -1183,7 +1183,7 @@ function cloudNotice(state, settingsUrl) {
       "Mention this to the user once, briefly, at a natural point in your first reply.",
       "To fix it: on claude.ai/code, open the settings of this cloud environment (the gear beside it), set its network access to Custom and add inlinr.com to the allowed domains; the next session is tracked. Or, with no network setting at all: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com; the plugin brings the inlinr connector."
     ].join(" ");
-  const why = state === "refused" ? "inlinr.com refused this cloud environment's setup line (revoked, or made by another claude.ai account), so this session is not tracked." : "this Claude Code cloud session is not tracked by inlinr (time tracking): its environment has no inlinr setup line, and the inlinr-cloud plugin is not installed.";
+  const why = state === "refused" ? "inlinr.com refused this cloud environment's setup line (revoked, or made by another claude.ai account), so this session is not tracked." : "this Claude Code cloud session is not tracked by inlinr (time tracking): its environment has no inlinr setup line, and the inlinr cloud plugin (inlinr-cloud) is not installed.";
   const line = `open ${settingsUrl}, choose Add device then Get the setup line, and paste it into the Setup script of this cloud environment (claude.ai/code, the gear beside the environment), adding inlinr.com to its allowed domains if its network access is Custom.`;
   return [
     `inlinr: ${why}`,
