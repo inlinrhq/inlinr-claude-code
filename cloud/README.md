@@ -14,9 +14,12 @@ A marketplace plugin updates itself. Anthropic's plugin directory accepts
 not listed there yet.
 
 `.mcp.json` declares the connector: the remote MCP server
-`https://inlinr.com/api/mcp`, named `inlinr`. Claude Code names a plugin's
-server `plugin:<plugin>:<server>`, so the hooks call
-`plugin:inlinr-cloud:inlinr`.
+`https://inlinr.com/api/mcp`, named `inlinr`. claude.ai adds it to the
+account as a connector of that name (or reuses one already added by hand
+with the same address), and a cloud session reaches it as `inlinr`, through
+claude.ai: the hooks call `inlinr`, never `plugin:inlinr-cloud:inlinr`, a
+copy Claude Code would connect from the container itself (checked in a cloud
+session on 1/12/2026: refused by the network, "not connected").
 
 Its hooks (`mcp_tool`) call the connector's `record_activity`: on each
 prompt and when Claude stops, with the session id and its folder, and after

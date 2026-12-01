@@ -53,9 +53,10 @@ src/report.ts     # own failures → POST /api/v1/plugin-errors
 dist/index.js     # the same bundle, copied by the build: inlinr.com pins it by commit,
                   # and repository hooks of releases before 0.8.1 fetch it from main
 cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks calling its
-                  # record_activity as `plugin:inlinr-cloud:inlinr`; inlinr.com/inlinr-cloud.zip
-                  # is inlinr-web's copy (src/lib/cloud/companion.ts) for a connector added
-                  # by hand, hooks on `inlinr`: change their input together
+                  # record_activity as `inlinr`, the claude.ai connector's name (never
+                  # `plugin:inlinr-cloud:inlinr`: the container's own copy, blocked in cloud);
+                  # inlinr.com/inlinr-cloud.zip is inlinr-web's copy (src/lib/cloud/companion.ts),
+                  # same hooks: change their input together
 ```
 
 ## How it runs
