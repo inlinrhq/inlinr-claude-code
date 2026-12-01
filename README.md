@@ -82,7 +82,7 @@ in `cmd.exe` either. Claude Code substitutes `${CLAUDE_PLUGIN_ROOT}` for us.
 | Command | What it does |
 |---|---|
 | `/inlinr:activate` | Connect this machine. Opens a page, you approve it there. |
-| `/inlinr:status` | Which build is running, whether it is connected, when it last synced, how many transcripts are in scope. |
+| `/inlinr:status` | Which build is running and whether a newer one is out, whether it is connected, when it last synced, how many transcripts are in scope. |
 | `/inlinr:deactivate` | Pause Claude Code tracking here, or disconnect the machine (asks which). |
 | `/inlinr:cloud` | How to track Claude Code cloud sessions: the setup line from inlinr.com. See [Cloud sessions](#cloud-sessions). |
 | `/inlinr:upgrade <package> [version]` | Upgrade an npm dependency: reads its breaking changes, migration guides and advisories from inlinr, finds where the code uses it, upgrades, fixes and runs your checks. Only the package name and the two versions are sent. |
@@ -226,6 +226,10 @@ so if that changes nothing, uninstall and install again. `/inlinr:status`
 prints the running version, which is the fastest way to tell whether an update
 actually took. In the desktop app, ask Claude to update inlinr, or use the
 `/plugin` menu.
+
+`/inlinr:status` also says when inlinr.com lists a newer release, and
+whether it fixes tracking or privacy: the plugin learns it from the answer
+to its own heartbeats, with no other call.
 
 To have every machine update on its own, set `autoUpdate` on the marketplace
 in `~/.claude/settings.json`:

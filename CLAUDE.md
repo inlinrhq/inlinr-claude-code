@@ -49,6 +49,7 @@ src/agents/setup.ts   # `setup codex|gemini-cli`: the hook for a machine without
 src/api.ts        # device flow, heartbeat batches, revoke
 src/config.ts     # ~/.inlinr/claude-code.json (read positions), the machine's token in config.toml
 src/notice.ts     # what SessionStart tells Claude when the machine is not connected
+src/latest.ts     # `latest` from the heartbeats response: the newest release, shown by /inlinr:status
 src/report.ts     # own failures → POST /api/v1/plugin-errors
 dist/index.js     # the same bundle, copied by the build: inlinr.com pins it by commit,
                   # and repository hooks of releases before 0.8.1 fetch it from main

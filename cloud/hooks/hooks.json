@@ -9,6 +9,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
+              "plugin": "inlinr-cloud/0.3.1",
               "event": "prompt",
               "cwd": "${cwd}"
             },
@@ -27,6 +28,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
+              "plugin": "inlinr-cloud/0.3.1",
               "event": "edit",
               "cwd": "${cwd}",
               "file": "${tool_input.file_path}",
@@ -48,6 +50,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
+              "plugin": "inlinr-cloud/0.3.1",
               "event": "stop",
               "cwd": "${cwd}"
             },

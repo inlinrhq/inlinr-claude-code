@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "inlinr-cloud",
   "displayName": "inlinr cloud",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Tracks each Claude Code cloud session on inlinr.com through the inlinr connector it brings, even when the container cannot reach inlinr.com",
   "author": {
     "name": "inlinr",
