@@ -37,6 +37,9 @@ describe("cloud", () => {
       expect(text).toContain("Never ask the user to paste");
       expect(text).not.toMatch(TOKEN);
     }
+    const noToken = cloudNotice("no-token", url);
+    expect(noToken).toContain("inlinrhq/inlinr-claude-code");
+    expect(noToken).toContain("Finish setup");
     expect(cloudNotice("refused", url)).toContain("refused");
     const blocked = cloudNotice("blocked", url);
     expect(blocked).toContain("inlinr.com to the allowed domains");
