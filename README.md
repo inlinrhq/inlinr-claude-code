@@ -200,8 +200,9 @@ The hooks live in a plugin of their own because a hook naming a connector that
 is not there shows "MCP server '…' not connected" on every turn.
 
 A cloud session that has this plugin but no token and no `inlinr-cloud` tells
-Claude so at its start: Claude offers to install `inlinr-cloud` when the
-connector is already there, or else the connector or the setup line. A
+Claude so at its start: Claude offers to add `inlinr-cloud` from the
+marketplace (it brings the connector), or the setup line for one environment
+(0.10.2). A
 session tracked by a setup line that cannot reach inlinr.com says so too
 (0.8.3), and how to allow it.
 
