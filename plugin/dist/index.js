@@ -28,6 +28,44 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+
+// src/latest.ts
+function readLatest(body) {
+  const raw = body?.latest;
+  if (!raw || typeof raw.version !== "string")
+    return null;
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(raw.version))
+    return null;
+  const fixes = Array.isArray(raw.fixes) ? raw.fixes.filter((f) => f === "privacy" || f === "tracking") : [];
+  return { version: raw.version, fixes };
+}
+function compareVersions(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0;i < 3; i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0)
+      return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+var FIX_TEXT = {
+  privacy: "privacy fix",
+  tracking: "tracking fix"
+};
+function updateLines(running, latest) {
+  if (!latest || compareVersions(latest.version, running) <= 0)
+    return [];
+  const fixes = latest.fixes.map((f) => FIX_TEXT[f]);
+  const what = fixes.length ? ` (${fixes.join(", ")})` : "";
+  return [
+    `${latest.version} is out${what}. To update:`,
+    "claude plugin update inlinr@inlinr, then restart Claude Code",
+    "(in a cloud session: claude.ai → Plugins → Manage marketplaces → Check for updates)"
+  ];
+}
+
+// src/config.ts
 var DEFAULT_API = "https://inlinr.com";
 function trustedApiUrl(raw) {
   const value = raw?.trim();
@@ -62,6 +100,7 @@ function load() {
       lastSyncAt: typeof raw.lastSyncAt === "string" ? raw.lastSyncAt : null,
       tokenTag: typeof raw.tokenTag === "string" ? raw.tokenTag : null,
       paused: typeof raw.paused === "boolean" ? raw.paused : !deviceToken && !lastParsedAt,
+      latest: readLatest(raw),
       files: raw.files && typeof raw.files === "object" ? raw.files : {}
     };
   } catch {
@@ -858,6 +897,7 @@ var MAX_BATCH = 1000;
 async function sendHeartbeats(apiUrl, as, beats) {
   const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : ("token" in as) ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
   let accepted = 0;
+  let latest = null;
   for (let i = 0;i < beats.length; i += MAX_BATCH) {
     const chunk = beats.slice(i, i + MAX_BATCH);
     const res = await fetch(`${apiUrl}/api/v1/heartbeats`, {
@@ -874,8 +914,9 @@ async function sendHeartbeats(apiUrl, as, beats) {
     }
     const body = await res.json().catch(() => ({}));
     accepted += typeof body.accepted === "number" ? body.accepted : chunk.length;
+    latest = readLatest(body) ?? latest;
   }
-  return { accepted };
+  return { accepted, latest };
 }
 async function revokeDevice(apiUrl, token) {
   try {
@@ -1130,7 +1171,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.10.2";
+var VERSION = "0.10.3";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
@@ -1382,6 +1423,9 @@ async function status(config) {
   const connected = config.paused ? "paused on this machine — /inlinr:activate resumes" : !source ? "not connected — run /inlinr:activate" : source.from === "machine" ? "connected (this machine's, shared with the inlinr CLI and VS Code)" : source.from === "plugin" ? "connected (this plugin's own; /inlinr:activate shares it)" : "connected (INLINR_TOKEN)";
   console.log("");
   console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
   console.log(`  Machine     ${hostname2()}`);
   console.log(`  Account     ${connected}`);
   if (source?.from === "plugin" && machineToken() && machineToken() !== source.token) {
@@ -2059,9 +2103,11 @@ async function sync(config, throttleSeconds) {
   }
   const behavior = machineBehavior();
   const sendable = behavior.pausedUntil ? [] : hideNames(beats, behavior);
+  let latest = config.latest ?? null;
   if (sendable.length > 0) {
     try {
-      await sendHeartbeats(config.apiUrl, deviceToken ? { token: deviceToken } : { session: session ?? "" }, sendable);
+      ({ latest } = await sendHeartbeats(config.apiUrl, deviceToken ? { token: deviceToken } : { session: session ?? "" }, sendable));
+      latest ??= config.latest ?? null;
     } catch (err) {
       if (session && err.status === 401)
         return 0;
@@ -2071,6 +2117,7 @@ async function sync(config, throttleSeconds) {
   save({
     ...config,
     tokenTag: tag,
+    latest,
     files,
     lastSyncAt: new Date().toISOString()
   });
