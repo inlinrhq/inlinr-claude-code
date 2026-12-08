@@ -1,6 +1,6 @@
 # Règles communes, appliquées à inlinr-claude-code
 
-Repris de 7IBO/socle au commit f0cc709, le 02/12 (copie précédente au
+Repris de 7IBO/socle au commit f0cc709 (2/12), le 8/12 (copie précédente au
 commit c05cb7c, le 26/11, plus la règle « Claude avance seul », de
 96e1f1f et 05ccf05).
 
@@ -101,8 +101,9 @@ PR, code, commentaires, README et textes du plugin en anglais.
    le bundle commité.
 4. Deux relectures indépendantes (plus bas), chaque remarque corrigée ou
    répondue dans le corps. Une seule suffit pour une PR de moins de 200 lignes
-   changées qui ne touche ni à la sécurité ni à ce qui quitte la machine, et
-   pour une PR de docs seules.
+   changées qui ne touche ni à la sécurité ni à ce qui quitte la machine, et pour une PR qui ne touche
+   que du contenu écrit (un guide, une doc pour l'utilisateur ; ni code ni
+   fichier de règles).
 5. Merge en squash quand la CI est verte, sans conflit ni remarque ouverte,
    sous une seule forme : en titre, celui de la PR suivi de son numéro
    (`type(scope): summary (THI-NN) (#N)`) ; en message, son Summary en
@@ -143,8 +144,8 @@ Ce sont des réglages de Thibault : une session ne les change pas elle-même.
 
 Les relecteurs sont les agents du kit commun (`socle:review-code`,
 `socle:review-ops`, chargés dans chaque fil par le plugin du compte depuis
-le 2/12) ; les copies de `.claude/agents/` restent jusqu'à la PR mémo de
-THI-2531. Ils n'ont pas écrit le changement et reçoivent le numéro de PR,
+le 2/12) ; les copies de `.claude/agents/` restent jusqu'à ce
+qu'un court mémo de l'app les remplace. Ils n'ont pas écrit le changement et reçoivent le numéro de PR,
 le ticket et le diff, **jamais le récit de l'auteur**.
 Quand un seul suffit, c'est le premier de la ligne.
 
@@ -152,7 +153,7 @@ Quand un seul suffit, c'est le premier de la ligne.
 |---|---|
 | Lecture des transcriptions et des sessions, synchro, commandes, positions de lecture | code, deux fois : justesse et cas limites, puis charge (durée d'une synchro dans un hook, taille des fichiers lus, lots envoyés) |
 | Workflow, hooks écrits sur la machine (`setup`), jeton et `config.toml`, `plugin/` et ses manifestes, ce qui quitte la machine | code + ops |
-| Docs ou outillage seuls | code, une fois (étape 4 du cycle) : les faits et commandes, et l'effet sur les autres règles |
+| Docs ou outillage seuls | code, deux fois : les faits et commandes, et l'effet sur les autres règles |
 
 - **Code** : justesse (vide, null, cas limites, deux synchros en même temps,
   une ligne coupée, un total de tokens compté deux fois) ; rien de lu ni
@@ -364,5 +365,5 @@ d'appareil, envoi des beats, révocation, total du jour, signalement d'erreurs.
   d'un projet (« Hebdomadaire · tous les modèles »). Au-delà de 60 % dans
   les trois jours et demi qui suivent sa remise à zéro, ou de 85 % à tout
   moment, seul continue ce qui tient une date (un ticket daté dans la
-  semaine, une sortie, une panne), sans sous-agent hors relecture de PR. La
-  relève de la boîte, la supervision et les urgences ne se décalent jamais.
+  semaine, une sortie, une panne), sans sous-agent hors relecture de PR. La tâche de ménage quotidienne, la supervision, les
+  sauvegardes et les urgences ne se décalent jamais.
