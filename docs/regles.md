@@ -10,7 +10,7 @@ mêmes règles sont dans 7IBO/socle (`kit/floor.md`, `code/`). Ce fichier ne
 garde que ce qui est propre à inlinr-claude-code, et gagne là où il en dit
 plus ; le CLAUDE.md gagne sur lui. Mémo écrit le 9/12/2026, à la place de la
 copie des règles du socle (commit c05cb7c). Chat en français ; commits, PR,
-code, commentaires et README en anglais.
+code, commentaires, README et textes du plugin en anglais.
 
 ## Ce qui attend Thibault
 
@@ -156,11 +156,12 @@ Aucun contrôle ne tient ces règles ici : elles se vérifient en relecture.
 - La CI (`ci.yml`) tourne sur les PR seulement, en un seul job, jamais sur un
   push vers `main` : `main` n'est vérifié que par la PR. Elle tourne à chaque
   push sur une PR, brouillon compris (ni filtre sur les brouillons ni
-  `timeout-minutes` ; un push annule le run en cours). Aucune tâche planifiée
-  dans GitHub Actions.
+  `timeout-minutes` ; un push annule le run en cours). `strip-credit.yml`
+  part aussi, brouillon compris, quand le corps porte un crédit. Aucune
+  tâche planifiée dans GitHub Actions.
 - Chaque job a un `timeout-minutes`, pour qu'un test bloqué ne brûle pas
-  les 6 heures par défaut : c'est l'écart au 24/11 dit plus haut (`ci.yml`, le seul
-  workflow ici).
+  les 6 heures par défaut : c'est l'écart au 24/11 dit plus haut (`ci.yml` ; `strip-credit.yml`
+  a le sien).
 - Un job qui tient un jeton de publication fige ses outils : les actions
   par leur commit, la version de bun ou de Go, les outils de publication par
   le lockfile. Sans objet ici tant qu'aucun
