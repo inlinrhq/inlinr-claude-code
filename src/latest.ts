@@ -1,5 +1,5 @@
 /**
- * What inlinr.com says about this plugin in a heartbeats response (THI-2525):
+ * What inlinr.com says about this plugin in a heartbeats response:
  * its newest release, and the fixes the version that sent lacks. Kept in
  * `claude-code.json` for `/inlinr:status`.
  */
