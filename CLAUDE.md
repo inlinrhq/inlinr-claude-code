@@ -4,11 +4,11 @@
 > workspace, absent d'un clone seul) : il tient l'état du chantier en cours. Mets-le à jour
 > après chaque modification.
 
-> **Règles communes** : attribution, identité git, PR, relecture, qualité,
-> textes, CI et sorties, appels à inlinr.com, clés, Linear, fils et remise en
-> question des choix sont dans [docs/regles.md](docs/regles.md). Ce dépôt se
-> suffit, à une exception près : le format des battements est tenu dans le
-> CLAUDE.md d'inlinr-cli (« Contract »). Ce fichier gagne en cas d'écart.
+> **Règles communes** : elles viennent avec le kit commun (plugin du compte
+> Claude de Thibault : `socle:rules`, `socle:traps`) ; ce qui est propre à ce
+> dépôt (sorties, appels à inlinr.com, clés et relecture) est dans [docs/regles.md](docs/regles.md). Le format des battements est tenu dans le
+> CLAUDE.md d'inlinr-cli (« Contract »).
+> Ce fichier gagne en cas d'écart.
 
 Claude Code plugin for inlinr. Reads Claude Code's own transcripts
 (`~/.claude/projects/**/*.jsonl`, subagents included), and the session files
