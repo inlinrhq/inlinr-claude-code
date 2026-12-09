@@ -4,11 +4,11 @@
 > workspace, absent d'un clone seul) : il tient l'état du chantier en cours. Mets-le à jour
 > après chaque modification.
 
-> **Règles communes** : attribution, identité git, PR, relecture, qualité,
-> textes, CI et sorties, appels à inlinr.com, clés, Linear, fils et remise en
-> question des choix sont dans [docs/regles.md](docs/regles.md). Ce dépôt se
-> suffit, à une exception près : le format des battements est tenu dans le
-> CLAUDE.md d'inlinr-cli (« Contract »). Ce fichier gagne en cas d'écart.
+> **Règles communes** : elles viennent avec le kit commun (plugin du compte
+> Claude de Thibault : `socle:rules`, `socle:traps`) ; ce qui est propre à ce
+> dépôt (sorties, appels à inlinr.com, clés et relecture) est dans [docs/regles.md](docs/regles.md). Le format des battements est tenu dans le
+> CLAUDE.md d'inlinr-cli (« Contract »).
+> Ce fichier gagne en cas d'écart.
 
 Claude Code plugin for inlinr. Reads Claude Code's own transcripts
 (`~/.claude/projects/**/*.jsonl`, subagents included), and the session files
@@ -52,9 +52,11 @@ src/notice.ts     # what SessionStart tells Claude when the machine is not conne
 src/report.ts     # own failures → POST /api/v1/plugin-errors
 dist/index.js     # the same bundle, copied by the build: inlinr.com pins it by commit,
                   # and repository hooks of releases before 0.8.1 fetch it from main
-cloud/            # inlinr-cloud: mcp_tool hooks calling the connector's record_activity;
-                  # people upload inlinr.com/inlinr-cloud.zip, built from inlinr-web's copy
-                  # (src/lib/cloud/companion.ts): change both together
+cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks calling its
+                  # record_activity as `inlinr`, the claude.ai connector's name (never
+                  # `plugin:inlinr-cloud:inlinr`: the container's own copy, blocked in cloud);
+                  # inlinr.com/inlinr-cloud.zip is inlinr-web's copy (src/lib/cloud/companion.ts),
+                  # same hooks: change their input together
 ```
 
 ## How it runs

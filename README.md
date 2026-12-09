@@ -168,18 +168,26 @@ its transcript.
 
 ### With the inlinr connector (no token, no network setting)
 
-The setup line can be replaced by the inlinr connector:
+The setup line can be replaced by the inlinr connector, which comes with the
+companion plugin `inlinr-cloud`:
 
-1. On claude.ai, Settings → Connectors, add a custom connector named `inlinr`
-   with the URL `https://inlinr.com/api/mcp`, and allow it on inlinr.com.
-2. Install this plugin and its companion `inlinr-cloud` (same marketplace).
+1. On claude.ai, Plugins → Add → Add a marketplace:
+   `inlinrhq/inlinr-claude-code`.
+2. Add this plugin and `inlinr-cloud` from it.
+3. Right away, Finish setup on `inlinr-cloud` and connect `inlinr` to
+   inlinr.com: until then its hooks fail ("MCP server 'inlinr' not
+   connected") and nothing is tracked.
 
-`inlinr-cloud` (0.2.0) has `mcp_tool` hooks that call the connector's
+`inlinr-cloud` (0.3.0) declares the connector (`cloud/.mcp.json`, the remote
+server `https://inlinr.com/api/mcp`) and has `mcp_tool` hooks that call its
 `record_activity`: on each prompt and when Claude stops, and after each Edit,
 Write or MultiEdit (the file's path, its GitHub repository, its line counts;
 never its content). claude.ai makes those calls, not the container, so the
 session is tracked even when its environment's network access does not allow
-inlinr.com, which is the default.
+inlinr.com, which is the default. A connector added by hand (a custom
+connector named `inlinr`) is the same connector: claude.ai attaches it to
+`inlinr-cloud` instead of adding a second. The zip inlinr.com serves holds the
+same hooks without `.mcp.json`.
 
 When the container does reach inlinr.com, this plugin also sends the
 session's own beats, with the session id in `x-inlinr-session` instead of a
@@ -188,12 +196,13 @@ instead of the connector's. A claim lasts 24 hours after the last call, for
 your account only. No token is ever in the container; disconnect the
 connector in Settings → Editors on inlinr.com.
 
-The hooks live in a plugin of their own because a hook naming a connector you
-have not added shows "MCP server 'inlinr' not connected" on every turn.
+The hooks live in a plugin of their own because a hook naming a connector that
+is not there shows "MCP server '…' not connected" on every turn.
 
 A cloud session that has this plugin but no token and no `inlinr-cloud` tells
-Claude so at its start: Claude offers to install `inlinr-cloud` when the
-connector is already there, or else the connector or the setup line. A
+Claude so at its start: Claude offers to add `inlinr-cloud` from the
+marketplace (it brings the connector), or the setup line for one environment
+(0.10.2). A
 session tracked by a setup line that cannot reach inlinr.com says so too
 (0.8.3), and how to allow it.
 
