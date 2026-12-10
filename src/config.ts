@@ -22,6 +22,7 @@ import { join } from "node:path";
  * positions, and the token an older release saved there.
  */
 
+import { type Latest, readLatest } from "./latest";
 import type { Carry } from "./transcript";
 
 /** How far one transcript has been read. */
@@ -71,6 +72,12 @@ export type Config = {
    * off must not have it start again because VS Code is signed in.
    */
   paused?: boolean;
+  /**
+   * The newest release inlinr.com named in its last heartbeats response,
+   * and the fixes the version that sent lacks. `/inlinr:status` says when
+   * the running version is older.
+   */
+  latest?: Latest | null;
   files: Record<string, FileState>;
 };
 
@@ -142,6 +149,7 @@ export function load(): Config {
         typeof raw.paused === "boolean"
           ? raw.paused
           : !deviceToken && !lastParsedAt,
+      latest: readLatest(raw),
       files: raw.files && typeof raw.files === "object" ? raw.files : {},
     };
   } catch {
