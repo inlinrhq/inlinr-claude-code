@@ -12,6 +12,12 @@ describe("cloud", () => {
       "https://inlinr.com/dashboard/settings?section=editors",
     );
     expect(steps).toContain("Setup script");
+    // The connector first: no token, no network setting.
+    expect(steps.indexOf("https://inlinr.com/api/mcp")).toBeLessThan(
+      steps.indexOf("Setup script"),
+    );
+    expect(steps).toContain("inlinrhq/inlinr-claude-code");
+    expect(steps).toContain("scratch");
     expect(steps).not.toMatch(TOKEN);
   });
 

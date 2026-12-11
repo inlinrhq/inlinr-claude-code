@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   bundleVersion,
   hasClaudeCodeHooks,
+  hasSetupLineHooks,
   newestPluginBundle,
   older,
   removeClaudeCode,
@@ -165,6 +166,31 @@ describe("setupClaudeCode", () => {
       hooks: { Stop: [{ hooks: [{ type: "command", command: "say done" }] }] },
     });
     expect(removeClaudeCode(home)).toBeNull();
+    expect(hasClaudeCodeHooks(home)).toBe(false);
+  });
+
+  test("tells the setup line's hooks from its own", () => {
+    const home = dir();
+    expect(hasSetupLineHooks(home)).toBe(false);
+    writeFileSync(
+      join(home, "settings.json"),
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            {
+              hooks: [
+                {
+                  type: "command",
+                  command:
+                    '[ "$CLAUDE_CODE_REMOTE" = true ] || exit 0; node "$HOME/.inlinr/claude-code.js"',
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    expect(hasSetupLineHooks(home)).toBe(true);
     expect(hasClaudeCodeHooks(home)).toBe(false);
   });
 

@@ -322,6 +322,57 @@ describe("toHeartbeats", () => {
     });
     expect(toHeartbeats(s, resolve, "0.1.0")).toHaveLength(0);
   });
+
+  const scratch: Repo = {
+    remote: "",
+    project: "scratch",
+    root: "",
+    branch: "",
+  };
+
+  test("in a cloud session, counts work in no repository in scratch", () => {
+    const s = session({
+      cwd: "/home/user",
+      edits: [
+        edit("/home/user/notes.md", "2026-08-01T10:00:00Z", 3, 0, "/home/user"),
+      ],
+      activity: [act("2026-08-01T10:02:00Z", "/home/user")],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(beats).toHaveLength(2);
+    for (const b of beats) {
+      expect(b.project).toBe("scratch");
+      expect(b.project_git_remote).toBeUndefined();
+    }
+    expect(beats[0]?.entity).toBe("notes.md");
+  });
+
+  test("in a cloud session, activity alone goes to the session's repository first", () => {
+    const s = session({
+      cwd: "/home/user",
+      activity: [act("2026-08-01T10:02:00Z", "/home/user")],
+    });
+    const [b] = toHeartbeats(s, resolve, "0.1.0", { home: "/repo" }, scratch);
+    expect(b?.project_git_remote).toBe("git@github.com:a/repo.git");
+    const [alone] = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(alone?.project).toBe("scratch");
+  });
+
+  test("in a cloud session, a stray file goes to the session's repository, not scratch", () => {
+    const s = session({
+      cwd: "/home/user",
+      edits: [
+        edit("/repo/a.ts", "2026-08-01T10:00:00Z", 1, 0, "/home/user"),
+        edit("/tmp/plan.md", "2026-08-01T10:04:00Z", 2, 0, "/home/user"),
+      ],
+      activity: [act("2026-08-01T10:05:00Z", "/home/user")],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(beats.every((b) => b.project === undefined)).toBe(true);
+    expect(beats.find((b) => b.type === "app")?.project_git_remote).toBe(
+      "git@github.com:a/repo.git",
+    );
+  });
 });
 
 describe("MAX_BATCH", () => {

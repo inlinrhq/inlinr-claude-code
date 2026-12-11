@@ -15,6 +15,11 @@ and give the user the link and the code right away. Tell them to open the link
 and approve it. Then wait for the command to finish and show the rest of its
 output.
 
+In a Claude Code cloud session the command connects nothing: it prints the
+two ways cloud sessions are tracked and returns at once. Give them to the
+user, the inlinr connector first (no token, no network setting), then the
+setup line, and stop there: no link, and no hooks to offer.
+
 If the machine is already connected (by this plugin, the inlinr extension or
 the `inlinr` command), the command says so and only resumes tracking: there is
 no link. Only when the user explicitly wants this machine on **another inlinr
@@ -23,7 +28,7 @@ then moves to the account that approves.
 
 ## Then the hooks
 
-The plugin itself runs nothing on its own. Once the command has finished
+Not in a cloud session. The plugin itself runs nothing on its own. Once the command has finished
 and the machine is connected, tell the user, in these words or close:
 
 > To track your time, inlinr needs Claude Code to run it after each prompt,

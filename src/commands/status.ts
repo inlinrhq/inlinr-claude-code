@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
-import { hasClaudeCodeHooks } from "../agents/setup";
+import { hasClaudeCodeHooks, hasSetupLineHooks } from "../agents/setup";
 import {
   type Config,
   machineBehavior,
@@ -13,7 +13,13 @@ import { updateLines } from "../latest";
 import { hasNew, sessionFiles } from "../sessions";
 import type { AiTool } from "../transcript";
 import { VERSION } from "../version";
-import { claudeDir } from "./cloud";
+import {
+  claudeDir,
+  cloudSession,
+  cloudVerdict,
+  companionInstalled,
+} from "./cloud";
+import { reachable } from "./session-check";
 
 /**
  * Is this actually working?
@@ -25,6 +31,7 @@ import { claudeDir } from "./cloud";
  * and how many transcripts are in scope.
  */
 export async function status(config: Config): Promise<number> {
+  if (process.env.CLAUDE_CODE_REMOTE === "true") return cloudStatus(config);
   const all = sessionFiles();
   const pending = all.filter((t) => hasNew(config, t)).length;
   const count = (tool: AiTool) => all.filter((t) => t.tool === tool).length;
@@ -104,6 +111,73 @@ export async function status(config: Config): Promise<number> {
     console.log("");
     console.log(`  Errors have been logged to ${log}`);
   }
+  console.log("");
+  return 0;
+}
+
+/**
+ * The same question in a Claude Code cloud session, where two ways can
+ * track it and neither sees the other: the setup line (a token here, and
+ * its hooks) and the inlinr connector (inlinr-cloud's hooks, called by
+ * claude.ai). Never "run /inlinr:activate": nothing signs in here.
+ */
+async function cloudStatus(config: Config): Promise<number> {
+  const dir = claudeDir();
+  const source = tokenSource(config);
+  const hooks = hasSetupLineHooks(dir);
+  const setupLine = Boolean(source) && hooks;
+  const companion = companionInstalled(dir);
+  const behavior = machineBehavior();
+  const paused = config.paused || Boolean(behavior.pausedUntil);
+  const up = setupLine ? await reachable(config.apiUrl) : null;
+  const session = cloudSession();
+
+  console.log("");
+  console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
+  if (session) console.log(`  Session     ${session}`);
+  console.log(
+    `  Setup line  ${
+      setupLine
+        ? up
+          ? "in this environment, inlinr.com reachable"
+          : "in this environment, but inlinr.com cannot be reached from here"
+        : hooks
+          ? "its hooks, but no token: the plugin sends only once the connector claims the session"
+          : source
+            ? "a token, but no setup line's hooks run it"
+            : "none in this environment"
+    }`,
+  );
+  console.log(
+    `  Connector   ${
+      companion
+        ? "inlinr-cloud installed: its hooks call the inlinr connector"
+        : "inlinr-cloud not installed"
+    }`,
+  );
+  console.log(
+    `  Tracked     ${cloudVerdict({
+      paused,
+      setupLine,
+      hooks,
+      reachable: up,
+      companion,
+    })}`,
+  );
+  if (setupLine && config.lastSyncAt) {
+    console.log(
+      `  Last sync   ${new Date(config.lastSyncAt).toLocaleString()}`,
+    );
+  }
+  console.log("");
+  console.log(
+    "  A session that works in no repository is counted in a project named scratch.",
+  );
+  const log = logPath();
+  if (existsSync(log)) console.log(`  Errors have been logged to ${log}`);
   console.log("");
   return 0;
 }

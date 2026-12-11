@@ -42,8 +42,9 @@ function openBrowser(url: string): void {
 /**
  * `cloud`, or any activation from inside a cloud session, signs nothing in:
  * a container is gone after its session, so a device made there tracks one
- * session and piles up in Settings. Cloud sessions are tracked by the setup
- * line made on inlinr.com (cloud.ts), and this says how.
+ * session and piles up in Settings. Cloud sessions are tracked by the
+ * inlinr connector or by a setup line made on inlinr.com (cloud.ts), and
+ * this says how.
  */
 export async function activate(
   config: Config,
