@@ -1,5 +1,6 @@
 import { dirname } from "node:path";
 import { cloudAccountHeader } from "./commands/cloud";
+import { type Latest, readLatest } from "./latest";
 import type { AiTool, Session } from "./transcript";
 
 /**
@@ -408,7 +409,7 @@ export async function sendHeartbeats(
   apiUrl: string,
   as: SendAs | string,
   beats: Heartbeat[],
-): Promise<{ accepted: number }> {
+): Promise<{ accepted: number; latest: Latest | null }> {
   const auth: Record<string, string> =
     typeof as === "string"
       ? { authorization: `Bearer ${as}` }
@@ -416,6 +417,7 @@ export async function sendHeartbeats(
         ? { authorization: `Bearer ${as.token}` }
         : { "x-inlinr-session": as.session };
   let accepted = 0;
+  let latest: Latest | null = null;
   for (let i = 0; i < beats.length; i += MAX_BATCH) {
     const chunk = beats.slice(i, i + MAX_BATCH);
     const res = await fetch(`${apiUrl}/api/v1/heartbeats`, {
@@ -438,8 +440,9 @@ export async function sendHeartbeats(
     const body = (await res.json().catch(() => ({}))) as { accepted?: unknown };
     accepted +=
       typeof body.accepted === "number" ? body.accepted : chunk.length;
+    latest = readLatest(body) ?? latest;
   }
-  return { accepted };
+  return { accepted, latest };
 }
 
 /**

@@ -9,6 +9,7 @@ import {
   tokenSource,
 } from "../config";
 import { logPath } from "../failure";
+import { updateLines } from "../latest";
 import { hasNew, sessionFiles } from "../sessions";
 import type { AiTool } from "../transcript";
 import { VERSION } from "../version";
@@ -47,6 +48,9 @@ export async function status(config: Config): Promise<number> {
 
   console.log("");
   console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
   console.log(`  Machine     ${hostname()}`);
   console.log(`  Account     ${connected}`);
   if (

@@ -164,13 +164,15 @@ export async function sync(
 
   // Positions are saved only once the beats have landed. A failed send
   // throws past this point, and the next sync reads the same lines again.
+  let latest = config.latest ?? null;
   if (sendable.length > 0) {
     try {
-      await sendHeartbeats(
+      ({ latest } = await sendHeartbeats(
         config.apiUrl,
         deviceToken ? { token: deviceToken } : { session: session ?? "" },
         sendable,
-      );
+      ));
+      latest ??= config.latest ?? null;
     } catch (err) {
       // A session nobody claimed (no connector, or its hook has not run
       // yet) is refused: nothing to log, and the same lines are read again
@@ -184,6 +186,7 @@ export async function sync(
     ...config,
     // Recorded on the first sync of a release that knows the tag.
     tokenTag: tag,
+    latest,
     files,
     lastSyncAt: new Date().toISOString(),
   });

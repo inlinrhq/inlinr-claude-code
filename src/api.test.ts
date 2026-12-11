@@ -454,3 +454,23 @@ describe("hideNames", () => {
     ).toBe(beats);
   });
 });
+
+describe("latest", () => {
+  test("reads latest from a response, and says when the running version is older", async () => {
+    const { readLatest, updateLines } = await import("./latest");
+    expect(
+      readLatest({ latest: { version: "0.10.3", fixes: ["tracking", "x"] } }),
+    ).toEqual({ version: "0.10.3", fixes: ["tracking"] });
+    expect(readLatest({ accepted: 3 })).toBeNull();
+    expect(readLatest({ latest: { version: "next" } })).toBeNull();
+    expect(updateLines("0.10.3", { version: "0.10.3", fixes: [] })).toEqual([]);
+    expect(updateLines("0.11.0", { version: "0.10.3", fixes: [] })).toEqual([]);
+    const lines = updateLines("0.9.2", {
+      version: "0.10.3",
+      fixes: ["privacy", "tracking"],
+    });
+    expect(lines[0]).toBe(
+      "0.10.3 is out (privacy fix, tracking fix). To update:",
+    );
+  });
+});
