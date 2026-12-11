@@ -686,7 +686,7 @@ function cloudSteps(apiUrl) {
 }
 function cloudVerdict(ways) {
   if (ways.paused) {
-    return "paused in this container: this plugin sends nothing until /inlinr:activate (the inlinr connector, if added, still tracks the session)";
+    return "paused in this container: this plugin sends nothing for the rest of it, the next cloud session starts unpaused (the inlinr connector, if added, still tracks the session)";
   }
   if (ways.setupLine && ways.reachable !== false) {
     return ways.companion ? "by the setup line (this plugin sends it, tokens and model included); the connector steps aside" : "by the setup line (this plugin sends it, tokens and model included)";
@@ -696,6 +696,9 @@ function cloudVerdict(ways) {
   }
   if (ways.setupLine) {
     return "not tracked: the setup line cannot reach inlinr.com (add inlinr.com to the environment's allowed domains), and inlinr-cloud is not installed. /inlinr:cloud shows both ways";
+  }
+  if (ways.hooks) {
+    return "not tracked: the setup line's hooks are here but its token is not, and inlinr-cloud is not installed. /inlinr:cloud shows both ways";
   }
   return "not tracked: no setup line in this environment and no inlinr-cloud plugin. /inlinr:cloud shows both ways";
 }
@@ -1509,11 +1512,20 @@ async function cloudStatus(config) {
   const session = cloudSession();
   console.log("");
   console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
   if (session)
     console.log(`  Session     ${session}`);
   console.log(`  Setup line  ${setupLine ? up ? "in this environment, inlinr.com reachable" : "in this environment, but inlinr.com cannot be reached from here" : hooks ? "its hooks, but no token: the plugin sends only once the connector claims the session" : source ? "a token, but no setup line's hooks run it" : "none in this environment"}`);
   console.log(`  Connector   ${companion ? "inlinr-cloud installed: its hooks call the inlinr connector" : "inlinr-cloud not installed"}`);
-  console.log(`  Tracked     ${cloudVerdict({ paused, setupLine, reachable: up, companion })}`);
+  console.log(`  Tracked     ${cloudVerdict({
+    paused,
+    setupLine,
+    hooks,
+    reachable: up,
+    companion
+  })}`);
   if (setupLine && config.lastSyncAt) {
     console.log(`  Last sync   ${new Date(config.lastSyncAt).toLocaleString()}`);
   }

@@ -134,6 +134,9 @@ async function cloudStatus(config: Config): Promise<number> {
 
   console.log("");
   console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
   if (session) console.log(`  Session     ${session}`);
   console.log(
     `  Setup line  ${
@@ -156,7 +159,13 @@ async function cloudStatus(config: Config): Promise<number> {
     }`,
   );
   console.log(
-    `  Tracked     ${cloudVerdict({ paused, setupLine, reachable: up, companion })}`,
+    `  Tracked     ${cloudVerdict({
+      paused,
+      setupLine,
+      hooks,
+      reachable: up,
+      companion,
+    })}`,
   );
   if (setupLine && config.lastSyncAt) {
     console.log(

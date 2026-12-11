@@ -125,11 +125,41 @@ describe("cloudVerdict", () => {
     for (const ways of [
       { paused: false, setupLine: false, reachable: null, companion: false },
       { paused: false, setupLine: true, reachable: false, companion: false },
+      {
+        paused: false,
+        setupLine: false,
+        hooks: true,
+        reachable: null,
+        companion: false,
+      },
     ]) {
       const text = cloudVerdict(ways);
       expect(text).toMatch(/^not tracked/);
       expect(text).toContain("/inlinr:cloud");
       expect(text).not.toContain("activate");
     }
+  });
+
+  test("a pause never sends to /inlinr:activate, which only prints in the cloud", () => {
+    const text = cloudVerdict({
+      paused: true,
+      setupLine: true,
+      reachable: true,
+      companion: true,
+    });
+    expect(text).toMatch(/^paused/);
+    expect(text).not.toContain("activate");
+  });
+
+  test("setup line hooks without a token are named as such", () => {
+    expect(
+      cloudVerdict({
+        paused: false,
+        setupLine: false,
+        hooks: true,
+        reachable: null,
+        companion: false,
+      }),
+    ).toContain("its token is not");
   });
 });

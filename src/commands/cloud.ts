@@ -65,6 +65,8 @@ export type CloudWays = {
   paused: boolean;
   /** The setup line's token is here, and its hooks run the sync. */
   setupLine: boolean;
+  /** A setup line's hooks are here, with or without its token. */
+  hooks?: boolean;
   /** Whether inlinr.com answers from here; null when not asked. */
   reachable: boolean | null;
   /** inlinr-cloud is installed: its hooks call the connector. */
@@ -80,7 +82,7 @@ export type CloudWays = {
  */
 export function cloudVerdict(ways: CloudWays): string {
   if (ways.paused) {
-    return "paused in this container: this plugin sends nothing until /inlinr:activate (the inlinr connector, if added, still tracks the session)";
+    return "paused in this container: this plugin sends nothing for the rest of it, the next cloud session starts unpaused (the inlinr connector, if added, still tracks the session)";
   }
   if (ways.setupLine && ways.reachable !== false) {
     return ways.companion
@@ -94,6 +96,9 @@ export function cloudVerdict(ways: CloudWays): string {
   }
   if (ways.setupLine) {
     return "not tracked: the setup line cannot reach inlinr.com (add inlinr.com to the environment's allowed domains), and inlinr-cloud is not installed. /inlinr:cloud shows both ways";
+  }
+  if (ways.hooks) {
+    return "not tracked: the setup line's hooks are here but its token is not, and inlinr-cloud is not installed. /inlinr:cloud shows both ways";
   }
   return "not tracked: no setup line in this environment and no inlinr-cloud plugin. /inlinr:cloud shows both ways";
 }

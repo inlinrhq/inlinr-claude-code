@@ -224,7 +224,7 @@ would leave one device per session. So, from 0.11.0:
   each way is turned off.
 - A session that works in no repository (a project's thread with none) is
   counted in a project named `scratch`, by this plugin as by the connector
-  (inlinr-web from THI-2523), instead of nowhere.
+  instead of nowhere.
 
 `INLINR_TOKEN` still works on any machine nobody activates by hand, such as a
 CI runner: it is used only when the machine has no token of its own. The older
