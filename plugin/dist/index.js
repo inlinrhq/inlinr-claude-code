@@ -1140,7 +1140,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.11.1";
+var VERSION = "0.11.2";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
