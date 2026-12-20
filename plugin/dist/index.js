@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 // src/agents/setup.ts
 import {
   copyFileSync,
-  existsSync,
+  existsSync as existsSync2,
   mkdirSync as mkdirSync2,
   readdirSync as readdirSync2,
   readFileSync as readFileSync3,
@@ -18,12 +18,14 @@ import { join as join3 } from "node:path";
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
   statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
@@ -88,6 +90,9 @@ function configDir() {
   return join(homedir(), ".inlinr");
 }
 var configPath = () => join(configDir(), "claude-code.json");
+function hasConfigFile() {
+  return existsSync(configPath());
+}
 function load() {
   try {
     const raw = JSON.parse(readFileSync(configPath(), "utf8"));
@@ -101,7 +106,7 @@ function load() {
       tokenTag: typeof raw.tokenTag === "string" ? raw.tokenTag : null,
       paused: typeof raw.paused === "boolean" ? raw.paused : !deviceToken && !lastParsedAt,
       latest: readLatest(raw),
-      backfilledAt: typeof raw.backfilledAt === "string" ? raw.backfilledAt : null,
+      backfillUntil: typeof raw.backfillUntil === "string" ? raw.backfillUntil : null,
       files: raw.files && typeof raw.files === "object" ? raw.files : {}
     };
   } catch {
@@ -305,6 +310,12 @@ function acquireSyncLock(now = Date.now()) {
   }
   return null;
 }
+function touchSyncLock() {
+  const now = new Date;
+  try {
+    utimesSync(join(configDir(), "claude-code.lock"), now, now);
+  } catch {}
+}
 
 // src/agents/sources.ts
 import { readdirSync, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
@@ -417,7 +428,7 @@ function installStandalone(self) {
 }
 function refreshStandalone(self, version) {
   const target = standalonePath();
-  if (self === target || !existsSync(target))
+  if (self === target || !existsSync2(target))
     return;
   const installed = bundleVersion(readFileSync3(target, "utf8"));
   if (installed && !older(installed, version))
@@ -620,7 +631,7 @@ function newestPluginBundle(home) {
       if (!/^\d+\.\d+\.\d+$/.test(version))
         continue;
       const path = join3(plugin, version, "dist", "index.js");
-      if (!existsSync(path))
+      if (!existsSync2(path))
         continue;
       if (!best || older(best.version, version))
         best = { path, version };
@@ -1047,6 +1058,7 @@ async function activate(config, {
   replace = false,
   editor = "claude-code"
 } = {}) {
+  const fresh = !hasConfigFile();
   if (cloud || process.env.CLAUDE_CODE_REMOTE === "true") {
     console.log("");
     for (const line of cloudSteps(config.apiUrl))
@@ -1062,13 +1074,14 @@ async function activate(config, {
     }
     if (state === "ok") {
       if (config.paused || !config.lastParsedAt) {
+        const now = new Date().toISOString();
         save({
           ...config,
           paused: false,
           tokenTag: tokenTag(current.token),
-          lastParsedAt: new Date().toISOString(),
+          lastParsedAt: now,
           lastSyncAt: null,
-          backfilledAt: config.backfilledAt ?? new Date().toISOString(),
+          backfillUntil: fresh ? now : null,
           files: {}
         });
         console.log("  This machine is already connected. Tracking starts now.");
@@ -1096,13 +1109,14 @@ async function activate(config, {
     if (result.status === "ok") {
       const previous = new Set([config.deviceToken, machineToken()].filter(Boolean));
       saveMachineToken(result.token);
+      const now = new Date().toISOString();
       save({
         ...config,
         deviceToken: "",
         tokenTag: tokenTag(result.token),
         paused: false,
-        lastParsedAt: new Date().toISOString(),
-        backfilledAt: config.backfilledAt ?? (config.lastParsedAt || config.paused ? new Date().toISOString() : null),
+        lastParsedAt: now,
+        backfillUntil: fresh ? now : null,
         files: {}
       }, "set");
       previous.delete(result.token);
@@ -1123,7 +1137,7 @@ async function activate(config, {
 
 // src/repo.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync2, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, dirname as dirname2 } from "node:path";
 function git(cwd, args) {
   try {
@@ -1162,7 +1176,7 @@ function repoResolver() {
   };
   return (dir) => {
     let d = dir;
-    while (d && !existsSync2(d)) {
+    while (d && !existsSync3(d)) {
       const up = dirname2(d);
       if (up === d)
         return null;
@@ -1423,6 +1437,9 @@ var VERSION = "0.12.0";
 // src/commands/backfill.ts
 var DAY_MS = 86400000;
 var BACKFILL_DAYS = 30;
+var MAX_FILE_BYTES = 256 * 1024 * 1024;
+var MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+var LOCK_WAIT_MS = 30000;
 function backfillRefusal(config) {
   if (process.env.CLAUDE_CODE_REMOTE === "true")
     return "cloud";
@@ -1430,7 +1447,7 @@ function backfillRefusal(config) {
     return "paused";
   if (!tokenSource(config) || !config.lastParsedAt)
     return "not-connected";
-  if (config.backfilledAt)
+  if (!config.backfillUntil)
     return "done";
   if (machineBehavior().pausedUntil)
     return "machine-paused";
@@ -1440,52 +1457,114 @@ var SAY = {
   cloud: "A cloud session has no past transcripts on this machine to send.",
   "not-connected": "This machine is not connected: run /inlinr:activate first.",
   paused: "Tracking is paused here: nothing is sent.",
-  done: "The days before activation were already sent, or tracking was paused or moved to another account since: nothing more is sent.",
+  done: "Nothing to send: the days before activation can only be sent once, right after this plugin first connects a machine.",
   "machine-paused": "This machine is paused (inlinr pause): nothing is sent."
 };
-async function backfill(config) {
-  const refusal = backfillRefusal(config);
-  if (refusal) {
-    console.log(`  ${SAY[refusal]}`);
-    return refusal === "not-connected" ? 1 : 0;
+function hourOf(line) {
+  const m = /"timestamp":"(\d{4}-\d{2}-\d{2}T\d{2})/.exec(line);
+  return m?.[1] ?? null;
+}
+async function waitForLock() {
+  const end = Date.now() + LOCK_WAIT_MS;
+  for (;; ) {
+    const release = acquireSyncLock();
+    if (release || Date.now() >= end)
+      return release;
+    await new Promise((r) => setTimeout(r, 500));
   }
-  const source = tokenSource(config);
-  const until = new Date(config.lastParsedAt);
-  const from = new Date(Date.now() - BACKFILL_DAYS * DAY_MS);
-  if (from >= until) {
-    save({ ...config, backfilledAt: new Date().toISOString() });
-    console.log("  Activated more than 30 days ago: nothing to send.");
-    return 0;
+}
+async function backfill(start) {
+  const early = backfillRefusal(start);
+  if (early) {
+    console.log(`  ${SAY[early]}`);
+    return early === "not-connected" ? 1 : 0;
   }
-  const resolve = repoResolver();
-  const beats = [];
-  for (const t of transcripts()) {
-    if (t.mtime.getTime() <= from.getTime())
-      continue;
-    let text;
-    try {
-      text = readFrom(t.path, 0, t.size).text;
-    } catch {
-      continue;
+  const release = await waitForLock();
+  if (!release) {
+    console.log("  inlinr is sending this machine's work right now. Try again in a minute.");
+    return 1;
+  }
+  try {
+    const config = load();
+    const refusal = backfillRefusal(config);
+    if (refusal) {
+      console.log(`  ${SAY[refusal]}`);
+      return refusal === "not-connected" ? 1 : 0;
     }
-    const session = parseTranscript(text, {
-      since: from,
-      until,
-      subagent: t.subagent
-    });
-    if (!session || isEmpty(session))
-      continue;
-    beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
+    const source = tokenSource(config);
+    const until = new Date(config.backfillUntil);
+    const from = new Date(Date.now() - BACKFILL_DAYS * DAY_MS);
+    const done = () => save({ ...load(), backfillUntil: null });
+    if (from >= until) {
+      done();
+      console.log("  Activated more than 30 days ago: nothing to send.");
+      return 0;
+    }
+    const resolve = repoResolver();
+    const behavior = machineBehavior();
+    let sent = 0;
+    let accepted = 0;
+    let budget = MAX_TOTAL_BYTES;
+    let skipped = 0;
+    const files = transcripts().filter((t) => t.mtime.getTime() > from.getTime()).sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+    for (const t of files) {
+      if (t.size > MAX_FILE_BYTES || t.size > budget) {
+        skipped++;
+        continue;
+      }
+      budget -= t.size;
+      let text;
+      try {
+        text = readFrom(t.path, 0, t.size).text;
+      } catch {
+        continue;
+      }
+      const hours = new Map;
+      for (const line of text.split(`
+`)) {
+        const hour = hourOf(line);
+        if (!hour)
+          continue;
+        const group = hours.get(hour);
+        if (group)
+          group.push(line);
+        else
+          hours.set(hour, [line]);
+      }
+      const beats = [];
+      let carry = null;
+      for (const lines of hours.values()) {
+        const session = parseTranscript(lines.join(`
+`), {
+          since: from,
+          until,
+          carry,
+          subagent: t.subagent
+        });
+        if (!session)
+          continue;
+        carry = session.carry;
+        if (isEmpty(session))
+          continue;
+        beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
+      }
+      const sendable = hideNames(beats, behavior);
+      if (sendable.length === 0)
+        continue;
+      const result = await sendHeartbeats(config.apiUrl, { token: source?.token ?? "" }, sendable);
+      sent += sendable.length;
+      accepted += result.accepted;
+      touchSyncLock();
+    }
+    done();
+    const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
+    console.log(sent === 0 ? `  Nothing from Claude Code in the ${days} days before activation.` : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`);
+    if (skipped > 0)
+      console.log(`  ${skipped} transcript${skipped === 1 ? " was" : "s were"} too large to read and left out.`);
+    return 0;
+  } finally {
+    release();
   }
-  const sendable = hideNames(beats, machineBehavior());
-  let accepted = 0;
-  if (sendable.length > 0) {
-    ({ accepted } = await sendHeartbeats(config.apiUrl, { token: source?.token ?? "" }, sendable));
-  }
-  save({ ...config, backfilledAt: new Date().toISOString() });
-  const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
-  console.log(sendable.length === 0 ? `  Nothing from Claude Code in the ${days} days before activation.` : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`);
-  return 0;
 }
 
 // src/commands/deactivate.ts
@@ -1506,12 +1585,11 @@ async function deactivate(config, mode) {
     return 0;
   }
   if (mode === "pause") {
-    const backfilledAt = config.backfilledAt ?? new Date().toISOString();
     save({
       ...config,
       paused: true,
       lastParsedAt: null,
-      backfilledAt,
+      backfillUntil: null,
       files: {}
     });
     console.log("  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.");
@@ -1530,7 +1608,7 @@ async function deactivate(config, mode) {
     paused: false,
     lastParsedAt: null,
     lastSyncAt: null,
-    backfilledAt: config.backfilledAt ?? new Date().toISOString(),
+    backfillUntil: null,
     files: {}
   }, "set");
   console.log(revoked ? "  Disconnected. The device has been revoked on inlinr.com too." : "  Disconnected locally. inlinr.com could not be reached, so remove the device from Settings when you can.");
@@ -1794,7 +1872,7 @@ function setup(tool, remove = false) {
 }
 
 // src/commands/status.ts
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync4 } from "node:fs";
 import { hostname as hostname2 } from "node:os";
 async function status(config) {
   if (process.env.CLAUDE_CODE_REMOTE === "true")
@@ -1836,7 +1914,7 @@ async function status(config) {
     console.log("  so this is expected on a machine where you have not used it yet.");
   }
   const log = logPath();
-  if (existsSync3(log)) {
+  if (existsSync4(log)) {
     console.log("");
     console.log(`  Errors have been logged to ${log}`);
   }
@@ -1875,7 +1953,7 @@ async function cloudStatus(config) {
   console.log("");
   console.log("  A session that works in no repository is counted in a project named scratch.");
   const log = logPath();
-  if (existsSync3(log))
+  if (existsSync4(log))
     console.log(`  Errors have been logged to ${log}`);
   console.log("");
   return 0;
@@ -2261,7 +2339,7 @@ async function sync(config, throttleSeconds) {
       tokenTag: tag,
       lastParsedAt: new Date().toISOString(),
       lastSyncAt: null,
-      backfilledAt: config.backfilledAt ?? (otherToken ? new Date().toISOString() : null),
+      backfillUntil: null,
       files: otherToken ? {} : config.files
     });
     return 0;
@@ -2424,5 +2502,9 @@ main().then((code) => process.exit(code)).catch(async (err) => {
   }
   if (!INTERACTIVE.has(process.argv[2] ?? ""))
     await reportFailure(err);
+  if (process.argv[2] === "backfill") {
+    console.error(`  Not everything was sent (${err.message}). Run it again: what already landed is not counted twice.`);
+    process.exit(1);
+  }
   process.exit(0);
 });

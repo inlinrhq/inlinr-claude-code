@@ -120,5 +120,12 @@ main()
       process.exit(1);
     }
     if (!INTERACTIVE.has(process.argv[2] ?? "")) await reportFailure(err);
+    if (process.argv[2] === "backfill") {
+      // Run by hand from the activate skill: say it, or it looks done.
+      console.error(
+        `  Not everything was sent (${(err as Error).message}). Run it again: what already landed is not counted twice.`,
+      );
+      process.exit(1);
+    }
     process.exit(0);
   });

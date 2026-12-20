@@ -1,13 +1,27 @@
 import { hideNames, sendHeartbeats, toHeartbeats } from "../api";
-import { type Config, machineBehavior, save, tokenSource } from "../config";
+import {
+  acquireSyncLock,
+  type Config,
+  load,
+  machineBehavior,
+  save,
+  tokenSource,
+  touchSyncLock,
+} from "../config";
 import { repoResolver } from "../repo";
 import { readFrom, transcripts } from "../sessions";
-import { isEmpty, parseTranscript } from "../transcript";
+import { type Carry, isEmpty, parseTranscript } from "../transcript";
 import { VERSION } from "../version";
 
 const DAY_MS = 86_400_000;
 /** As far back as a backfill goes: what the free plan shows. */
 export const BACKFILL_DAYS = 30;
+/** A transcript larger than this is left out: read whole, it would not fit. */
+const MAX_FILE_BYTES = 256 * 1024 * 1024;
+/** Read at most this much in all, so a heavy machine still ends in time. */
+const MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+/** How long to wait for a sync in progress to finish. */
+const LOCK_WAIT_MS = 30_000;
 
 export type BackfillRefusal =
   | "cloud"
@@ -19,15 +33,15 @@ export type BackfillRefusal =
 /**
  * Why this machine may not send its days before activation, or null.
  *
- * Once per connection made by this plugin, and never after a pause or a
- * change of account: what someone turned off, or did under another
- * account, is not sent later (the same rule as a sync's).
+ * Only right after this plugin first tracks a machine (`backfillUntil`),
+ * once: a pause, a sign-out or another account clears it, so what someone
+ * turned off, or did under another account, is never sent later.
  */
 export function backfillRefusal(config: Config): BackfillRefusal | null {
   if (process.env.CLAUDE_CODE_REMOTE === "true") return "cloud";
   if (config.paused) return "paused";
   if (!tokenSource(config) || !config.lastParsedAt) return "not-connected";
-  if (config.backfilledAt) return "done";
+  if (!config.backfillUntil) return "done";
   if (machineBehavior().pausedUntil) return "machine-paused";
   return null;
 }
@@ -36,9 +50,24 @@ const SAY: Record<BackfillRefusal, string> = {
   cloud: "A cloud session has no past transcripts on this machine to send.",
   "not-connected": "This machine is not connected: run /inlinr:activate first.",
   paused: "Tracking is paused here: nothing is sent.",
-  done: "The days before activation were already sent, or tracking was paused or moved to another account since: nothing more is sent.",
+  done: "Nothing to send: the days before activation can only be sent once, right after this plugin first connects a machine.",
   "machine-paused": "This machine is paused (inlinr pause): nothing is sent.",
 };
+
+/** `2026-12-20T14` of a transcript line, or null. Its UTC hour. */
+function hourOf(line: string): string | null {
+  const m = /"timestamp":"(\d{4}-\d{2}-\d{2}T\d{2})/.exec(line);
+  return m?.[1] ?? null;
+}
+
+async function waitForLock(): Promise<(() => void) | null> {
+  const end = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    const release = acquireSyncLock();
+    if (release || Date.now() >= end) return release;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
 
 /**
  * Sends the Claude Code work of the last 30 days before activation, when
@@ -48,58 +77,116 @@ const SAY: Record<BackfillRefusal, string> = {
  * Claude Code's transcripts only: Codex and Gemini CLI keep state a
  * partial read cannot rebuild. The same beats a sync would have sent, with
  * the machine's hidden names; a beat the server already holds (same file,
- * same instant) is dropped there.
+ * same instant) is dropped there, so a run cut short can run again.
+ *
+ * Under the sync lock, so no sync writes positions it would then overwrite.
+ * Each transcript is read hour by hour: a sync puts a read's tokens on its
+ * last beat, and one read over a month would put a whole session's tokens
+ * on its last day.
  */
-export async function backfill(config: Config): Promise<number> {
-  const refusal = backfillRefusal(config);
-  if (refusal) {
-    console.log(`  ${SAY[refusal]}`);
-    return refusal === "not-connected" ? 1 : 0;
+export async function backfill(start: Config): Promise<number> {
+  const early = backfillRefusal(start);
+  if (early) {
+    console.log(`  ${SAY[early]}`);
+    return early === "not-connected" ? 1 : 0;
   }
-  const source = tokenSource(config);
-  const until = new Date(config.lastParsedAt as string);
-  const from = new Date(Date.now() - BACKFILL_DAYS * DAY_MS);
-  if (from >= until) {
-    save({ ...config, backfilledAt: new Date().toISOString() });
-    console.log("  Activated more than 30 days ago: nothing to send.");
-    return 0;
+  const release = await waitForLock();
+  if (!release) {
+    console.log(
+      "  inlinr is sending this machine's work right now. Try again in a minute.",
+    );
+    return 1;
   }
-
-  const resolve = repoResolver();
-  const beats = [];
-  for (const t of transcripts()) {
-    // Not touched since the window opened: nothing in it.
-    if (t.mtime.getTime() <= from.getTime()) continue;
-    let text: string;
-    try {
-      text = readFrom(t.path, 0, t.size).text;
-    } catch {
-      continue;
+  try {
+    // Read again under the lock: a sync, a pause or a sign-out may have
+    // happened since this process started.
+    const config = load();
+    const refusal = backfillRefusal(config);
+    if (refusal) {
+      console.log(`  ${SAY[refusal]}`);
+      return refusal === "not-connected" ? 1 : 0;
     }
-    const session = parseTranscript(text, {
-      since: from,
-      until,
-      subagent: t.subagent,
-    });
-    if (!session || isEmpty(session)) continue;
-    beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
-  }
+    const source = tokenSource(config);
+    const until = new Date(config.backfillUntil as string);
+    const from = new Date(Date.now() - BACKFILL_DAYS * DAY_MS);
+    const done = () => save({ ...load(), backfillUntil: null });
+    if (from >= until) {
+      done();
+      console.log("  Activated more than 30 days ago: nothing to send.");
+      return 0;
+    }
 
-  const sendable = hideNames(beats, machineBehavior());
-  let accepted = 0;
-  if (sendable.length > 0) {
-    ({ accepted } = await sendHeartbeats(
-      config.apiUrl,
-      { token: source?.token ?? "" },
-      sendable,
-    ));
+    const resolve = repoResolver();
+    const behavior = machineBehavior();
+    let sent = 0;
+    let accepted = 0;
+    let budget = MAX_TOTAL_BYTES;
+    let skipped = 0;
+    const files = transcripts()
+      // Not touched since the window opened: nothing in it.
+      .filter((t) => t.mtime.getTime() > from.getTime())
+      // Newest first, so a cap leaves out the oldest days.
+      .sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+    for (const t of files) {
+      if (t.size > MAX_FILE_BYTES || t.size > budget) {
+        skipped++;
+        continue;
+      }
+      budget -= t.size;
+      let text: string;
+      try {
+        text = readFrom(t.path, 0, t.size).text;
+      } catch {
+        continue;
+      }
+      // Lines in order, grouped by hour; a line with no time is skipped by
+      // the parser anyway.
+      const hours = new Map<string, string[]>();
+      for (const line of text.split("\n")) {
+        const hour = hourOf(line);
+        if (!hour) continue;
+        const group = hours.get(hour);
+        if (group) group.push(line);
+        else hours.set(hour, [line]);
+      }
+      const beats = [];
+      let carry: Carry | null = null;
+      for (const lines of hours.values()) {
+        const session = parseTranscript(lines.join("\n"), {
+          since: from,
+          until,
+          carry,
+          subagent: t.subagent,
+        });
+        if (!session) continue;
+        carry = session.carry;
+        if (isEmpty(session)) continue;
+        beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
+      }
+      const sendable = hideNames(beats, behavior);
+      if (sendable.length === 0) continue;
+      const result = await sendHeartbeats(
+        config.apiUrl,
+        { token: source?.token ?? "" },
+        sendable,
+      );
+      sent += sendable.length;
+      accepted += result.accepted;
+      touchSyncLock();
+    }
+    done();
+    const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
+    console.log(
+      sent === 0
+        ? `  Nothing from Claude Code in the ${days} days before activation.`
+        : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`,
+    );
+    if (skipped > 0)
+      console.log(
+        `  ${skipped} transcript${skipped === 1 ? " was" : "s were"} too large to read and left out.`,
+      );
+    return 0;
+  } finally {
+    release();
   }
-  save({ ...config, backfilledAt: new Date().toISOString() });
-  const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
-  console.log(
-    sendable.length === 0
-      ? `  Nothing from Claude Code in the ${days} days before activation.`
-      : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`,
-  );
-  return 0;
 }

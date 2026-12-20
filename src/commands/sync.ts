@@ -74,9 +74,9 @@ export async function sync(
       // than two minutes in. A thread that has just started shows as
       // tracked while it works, not once its first task is over.
       lastSyncAt: null,
-      // Another account: what was done under the first is not sent later.
-      backfilledAt:
-        config.backfilledAt ?? (otherToken ? new Date().toISOString() : null),
+      // Tracking starts over: what came before, under another account or
+      // a token this plugin never activated, is not sent later.
+      backfillUntil: null,
       files: otherToken ? {} : config.files,
     });
     return 0;

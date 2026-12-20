@@ -57,14 +57,15 @@ words or close:
 > the transcripts already on this machine, so your dashboard is not empty
 > until your next session. The same things as above are sent, nothing more.
 
-Ask whether to send it, and only on a yes run:
+Ask whether to send it, and only on a yes run this, in the background (it
+can take a minute on a busy machine), then show its output when it ends:
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/dist/index.js" backfill
 ```
 
-Show its output. If they say no, say nothing more about it: the command can
-run only once, and never after a pause or a sign-out.
+If it says there is nothing to send, pass that on as it is. If they say no,
+say nothing more about it.
 
 Do not modify the commands otherwise, do not guess a different path, and do not offer to
 install anything else — there is nothing else to install.

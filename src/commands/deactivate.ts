@@ -51,13 +51,12 @@ export async function deactivate(
   }
 
   if (mode === "pause") {
-    // What happens while paused is never sent, by a backfill either.
-    const backfilledAt = config.backfilledAt ?? new Date().toISOString();
+    // What came before the pause is not sent later by a backfill either.
     save({
       ...config,
       paused: true,
       lastParsedAt: null,
-      backfilledAt,
+      backfillUntil: null,
       files: {},
     });
     console.log(
@@ -84,8 +83,8 @@ export async function deactivate(
       paused: false,
       lastParsedAt: null,
       lastSyncAt: null,
-      // Nor what happens while disconnected.
-      backfilledAt: config.backfilledAt ?? new Date().toISOString(),
+      // Nor once disconnected.
+      backfillUntil: null,
       files: {},
     },
     "set",
