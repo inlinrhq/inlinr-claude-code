@@ -389,7 +389,8 @@ Nothing from before activation is sent, unless you accept the offer of
 `/inlinr:activate` to send the last 30 days: then the transcripts of those
 30 days are read once, and the same fields as above go out. Each
 repository's branch is the one it is on today, and a repository deleted
-since is left out.
+since is left out. A pause made with `inlinr pause` that ended before
+activation left no trace, so that time is sent with the rest.
 
 Work that cannot be tied to any git repository is skipped on a machine:
 there is no project to attribute it to, and such a folder is often the

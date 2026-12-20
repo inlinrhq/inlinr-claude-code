@@ -1008,7 +1008,8 @@ async function sendHeartbeats(apiUrl, as, beats) {
         ...auth,
         ...cloudAccountHeader()
       },
-      body: JSON.stringify(chunk)
+      body: JSON.stringify(chunk),
+      signal: AbortSignal.timeout(60000)
     });
     if (!res.ok) {
       throw Object.assign(new Error(`ingest rejected a batch (HTTP ${res.status})`), { accepted, status: res.status });
@@ -1445,9 +1446,12 @@ function backfillRefusal(config) {
     return "cloud";
   if (config.paused)
     return "paused";
-  if (!tokenSource(config) || !config.lastParsedAt)
+  const source = tokenSource(config);
+  if (!source || !config.lastParsedAt)
     return "not-connected";
   if (!config.backfillUntil)
+    return "done";
+  if (source.from === "env" || config.tokenTag !== tokenTag(source.token))
     return "done";
   if (machineBehavior().pausedUntil)
     return "machine-paused";
@@ -1501,15 +1505,20 @@ async function backfill(start) {
       return 0;
     }
     const resolve = repoResolver();
-    const behavior = machineBehavior();
     let sent = 0;
     let accepted = 0;
     let budget = MAX_TOTAL_BYTES;
-    let skipped = 0;
+    let tooLarge = 0;
+    let overBudget = 0;
     const files = transcripts().filter((t) => t.mtime.getTime() > from.getTime()).sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
     for (const t of files) {
-      if (t.size > MAX_FILE_BYTES || t.size > budget) {
-        skipped++;
+      touchSyncLock();
+      if (t.size > MAX_FILE_BYTES) {
+        tooLarge++;
+        continue;
+      }
+      if (t.size > budget) {
+        overBudget++;
         continue;
       }
       budget -= t.size;
@@ -1533,6 +1542,7 @@ async function backfill(start) {
       }
       const beats = [];
       let carry = null;
+      const memory = {};
       for (const lines of hours.values()) {
         const session = parseTranscript(lines.join(`
 `), {
@@ -1546,21 +1556,27 @@ async function backfill(start) {
         carry = session.carry;
         if (isEmpty(session))
           continue;
-        beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
+        beats.push(...toHeartbeats(session, resolve, VERSION, memory, null));
       }
-      const sendable = hideNames(beats, behavior);
+      const now = load();
+      if (backfillRefusal(now)) {
+        console.log("  Stopped: tracking was paused or the machine signed out meanwhile.");
+        break;
+      }
+      const sendable = hideNames(beats, machineBehavior());
       if (sendable.length === 0)
         continue;
       const result = await sendHeartbeats(config.apiUrl, { token: source?.token ?? "" }, sendable);
       sent += sendable.length;
       accepted += result.accepted;
-      touchSyncLock();
     }
     done();
     const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
     console.log(sent === 0 ? `  Nothing from Claude Code in the ${days} days before activation.` : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`);
-    if (skipped > 0)
-      console.log(`  ${skipped} transcript${skipped === 1 ? " was" : "s were"} too large to read and left out.`);
+    if (tooLarge > 0)
+      console.log(`  ${tooLarge} transcript${tooLarge === 1 ? " was" : "s were"} too large to read and left out.`);
+    if (overBudget > 0)
+      console.log(`  ${overBudget} older transcript${overBudget === 1 ? " was" : "s were"} left out: the first 1 GB, newest first, is read at most.`);
     return 0;
   } finally {
     release();

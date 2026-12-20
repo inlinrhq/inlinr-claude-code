@@ -6,6 +6,7 @@ import {
   machineBehavior,
   save,
   tokenSource,
+  tokenTag,
   touchSyncLock,
 } from "../config";
 import { repoResolver } from "../repo";
@@ -40,8 +41,14 @@ export type BackfillRefusal =
 export function backfillRefusal(config: Config): BackfillRefusal | null {
   if (process.env.CLAUDE_CODE_REMOTE === "true") return "cloud";
   if (config.paused) return "paused";
-  if (!tokenSource(config) || !config.lastParsedAt) return "not-connected";
+  const source = tokenSource(config);
+  if (!source || !config.lastParsedAt) return "not-connected";
   if (!config.backfillUntil) return "done";
+  // Signed in to another account since (from the CLI or the extension,
+  // with no sync in between), or a token a repository set: not the
+  // account that was tracked here.
+  if (source.from === "env" || config.tokenTag !== tokenTag(source.token))
+    return "done";
   if (machineBehavior().pausedUntil) return "machine-paused";
   return null;
 }
@@ -117,19 +124,25 @@ export async function backfill(start: Config): Promise<number> {
     }
 
     const resolve = repoResolver();
-    const behavior = machineBehavior();
     let sent = 0;
     let accepted = 0;
     let budget = MAX_TOTAL_BYTES;
-    let skipped = 0;
+    let tooLarge = 0;
+    let overBudget = 0;
     const files = transcripts()
       // Not touched since the window opened: nothing in it.
       .filter((t) => t.mtime.getTime() > from.getTime())
       // Newest first, so a cap leaves out the oldest days.
       .sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
     for (const t of files) {
-      if (t.size > MAX_FILE_BYTES || t.size > budget) {
-        skipped++;
+      // Held for as long as it runs, so no sync takes it as abandoned.
+      touchSyncLock();
+      if (t.size > MAX_FILE_BYTES) {
+        tooLarge++;
+        continue;
+      }
+      if (t.size > budget) {
+        overBudget++;
         continue;
       }
       budget -= t.size;
@@ -151,6 +164,9 @@ export async function backfill(start: Config): Promise<number> {
       }
       const beats = [];
       let carry: Carry | null = null;
+      // The session's repository, kept from one hour to the next as a sync
+      // keeps it from one read to the next.
+      const memory: { home?: string } = {};
       for (const lines of hours.values()) {
         const session = parseTranscript(lines.join("\n"), {
           since: from,
@@ -161,9 +177,18 @@ export async function backfill(start: Config): Promise<number> {
         if (!session) continue;
         carry = session.carry;
         if (isEmpty(session)) continue;
-        beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
+        beats.push(...toHeartbeats(session, resolve, VERSION, memory, null));
       }
-      const sendable = hideNames(beats, behavior);
+      // Read again before each send: a pause or a sign-out made while this
+      // runs stops it there.
+      const now = load();
+      if (backfillRefusal(now)) {
+        console.log(
+          "  Stopped: tracking was paused or the machine signed out meanwhile.",
+        );
+        break;
+      }
+      const sendable = hideNames(beats, machineBehavior());
       if (sendable.length === 0) continue;
       const result = await sendHeartbeats(
         config.apiUrl,
@@ -172,7 +197,6 @@ export async function backfill(start: Config): Promise<number> {
       );
       sent += sendable.length;
       accepted += result.accepted;
-      touchSyncLock();
     }
     done();
     const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
@@ -181,9 +205,13 @@ export async function backfill(start: Config): Promise<number> {
         ? `  Nothing from Claude Code in the ${days} days before activation.`
         : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`,
     );
-    if (skipped > 0)
+    if (tooLarge > 0)
       console.log(
-        `  ${skipped} transcript${skipped === 1 ? " was" : "s were"} too large to read and left out.`,
+        `  ${tooLarge} transcript${tooLarge === 1 ? " was" : "s were"} too large to read and left out.`,
+      );
+    if (overBudget > 0)
+      console.log(
+        `  ${overBudget} older transcript${overBudget === 1 ? " was" : "s were"} left out: the first 1 GB, newest first, is read at most.`,
       );
     return 0;
   } finally {

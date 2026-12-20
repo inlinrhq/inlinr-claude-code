@@ -488,6 +488,8 @@ export async function sendHeartbeats(
         ...cloudAccountHeader(),
       },
       body: JSON.stringify(chunk),
+      // A hung request would hold the sync lock past its stale age.
+      signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) {
       // Throw with what got through, so the caller can advance a watermark

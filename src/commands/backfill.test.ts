@@ -165,6 +165,16 @@ test("is not offered to a machine this plugin tracked before 0.12", async () => 
   expect(backfillRefusal(load())).toBe("done");
 });
 
+test("never to another account signed in since", async () => {
+  await firstActivation();
+  // Signed in elsewhere from the CLI or the extension, no sync in between.
+  saveMachineToken("in_d_another_account_token_bbbbbbbbbb");
+  transcript([line(Date.now() - 2 * DAY, "inside")]);
+  expect(backfillRefusal(load())).toBe("done");
+  await backfill(load());
+  expect(sent).toEqual([]);
+});
+
 test("never after a pause, even resumed", async () => {
   await firstActivation();
   await deactivate(load(), "pause");
