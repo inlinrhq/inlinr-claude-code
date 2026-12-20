@@ -5,14 +5,14 @@
 
 # inlinr-claude-code
 
-Track your Claude Code sessions on [inlinr.com](https://inlinr.com) — time,
+Track your Claude Code sessions on [inlinr.com](https://inlinr.com/?utm_source=inlinr-claude-code&utm_medium=readme) — time,
 token usage, and how many lines the assistant actually wrote. Since 0.6.0 it
 reads Codex and Gemini CLI sessions on the same machine too: see
 [Codex and Gemini CLI](#codex-and-gemini-cli).
 
 What the dashboard then shows, and a walk through setting it up:
-[Claude Code integration](https://inlinr.com/integrations/claude-code) and the
-guide [tracking Claude Code, Codex and Gemini CLI](https://inlinr.com/guides/track-claude-code).
+[Claude Code integration](https://inlinr.com/integrations/claude-code?utm_source=inlinr-claude-code&utm_medium=readme) and the
+guide [tracking Claude Code, Codex and Gemini CLI](https://inlinr.com/guides/track-claude-code?utm_source=inlinr-claude-code&utm_medium=readme).
 
 Works on macOS, Linux and Windows.
 
@@ -111,8 +111,8 @@ disk, like Claude Code: `~/.codex/sessions/` (or `$CODEX_HOME`) and
 plugin installed and activated, there is nothing to do**: work in Codex or
 Gemini CLI shows up on inlinr under that assistant, with its model, tokens and
 the lines it wrote, the next time Claude Code syncs. Each has its page on
-inlinr.com: [Codex](https://inlinr.com/integrations/codex) and
-[Gemini CLI](https://inlinr.com/integrations/gemini-cli).
+inlinr.com: [Codex](https://inlinr.com/integrations/codex?utm_source=inlinr-claude-code&utm_medium=readme) and
+[Gemini CLI](https://inlinr.com/integrations/gemini-cli?utm_source=inlinr-claude-code&utm_medium=readme).
 
 Without Claude Code, run the same script from your assistant's own hook. It
 needs Node 18 or later:
@@ -327,7 +327,7 @@ and `/inlinr:status` points at it.
 
 Time is the gaps between beats, as everywhere on inlinr: a gap under your
 keystroke timeout counts, a longer one means you walked away (the full
-rule: [how coding time is counted](https://inlinr.com/guides/how-coding-time-is-counted)). So what matters
+rule: [how coding time is counted](https://inlinr.com/guides/how-coding-time-is-counted?utm_source=inlinr-claude-code&utm_medium=readme)). So what matters
 is that a beat exists for every stretch of real work:
 
 - **One activity beat per minute** in which the session did anything — a
@@ -395,8 +395,8 @@ every file as `HIDDEN.<ext>` (the language is still known), and
 `hide_branch_names = true` sends no branch: the `inlinr` command and the VS
 Code extension follow the same two switches.
 
-When a sync fails on your machine (not a network error, not the server
-refusing it), the plugin tells inlinr, at most once a day for the same error:
+When a sync or a sign-in fails on your machine (not a network error, not
+the server refusing it, not a code left unapproved), the plugin tells inlinr, at most once a day for the same error:
 the error message and stack with your home folder replaced by `~`, the plugin
 version and your operating system. No token, nothing from the transcripts.
 Turn it off with `error_reports = false` under `[behavior]` in
