@@ -342,6 +342,14 @@ describe("toolPaths", () => {
     expect(toolPaths(undefined)).toEqual([]);
   });
 
+  test("takes no program run by its path", () => {
+    expect(
+      toolPaths(
+        use({ command: "/home/u/flutter/bin/flutter build /home/u/app" }),
+      ),
+    ).toEqual(["/home/u/app"]);
+  });
+
   test("takes no URL for a path", () => {
     expect(
       toolPaths(use({ command: "curl -s https://api.github.com/x /home/u/a" })),

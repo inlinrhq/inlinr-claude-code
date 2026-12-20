@@ -454,8 +454,8 @@ describe("toHeartbeats", () => {
       "git@github.com:a/repo.git",
       "git@github.com:a/repo.git",
     ]);
-    // Without the session's repository to fall back on (memory, cwd), the
-    // hour later is scratch: checked on a session that never stood in one.
+    // On a machine (no `outside`), the hour later names no repository and
+    // is skipped.
     const far = toHeartbeats(
       session({
         cwd: "/",

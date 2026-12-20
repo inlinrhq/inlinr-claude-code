@@ -307,7 +307,11 @@ export function toolPaths(message: unknown): string[] {
     add(args.path);
     add(args.notebook_path);
     if (typeof args.command === "string") {
-      for (const m of args.command.matchAll(SHELL_PATH)) add(m[1]);
+      // A program run by its path (`~/flutter/bin/flutter`) is a tool,
+      // not the session's work.
+      for (const m of args.command.matchAll(SHELL_PATH)) {
+        if (!/[\\/]bin[\\/]/.test(m[1])) add(m[1]);
+      }
     }
   }
   return found;

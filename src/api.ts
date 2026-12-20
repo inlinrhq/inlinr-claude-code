@@ -204,28 +204,6 @@ export function repoPath(file: string, root: string): string {
  */
 export const ACTIVITY_WINDOW_MS = 60 * 1000;
 
-/**
- * Turn a parsed session into heartbeats.
- *
- * Three kinds:
- *
- * - **Activity**, `type: "app"`: one per minute the session was doing
- *   anything — a prompt, a response, a tool result. These are what make the
- *   time real. With edits as the only beats, a session that read and ran
- *   things for twenty minutes before changing one line counted one beat, and
- *   one beat is no time at all.
- * - **Files**, one per file per window the assistant edited, carrying its
- *   own line attribution.
- * - **Tokens**, on the last activity beat, so a conversation's usage is not
- *   pinned to whichever file happened to be edited last.
- *
- * The project comes from where the work happened, not from where the session
- * started. An edit belongs to the repository its file is in, and activity to
- * the repository of the directory the session stood in at that moment.
- * Keying everything on the session's starting directory dropped every
- * session started in a folder holding several repositories — that folder has
- * no remote of its own.
- */
 /** How far in time a repository stood in or named carries (`toHeartbeats`). */
 const NAMED_REACH_MS = 15 * 60_000;
 
@@ -253,6 +231,28 @@ export function ownPaths(a: Activity): string[] {
   });
 }
 
+/**
+ * Turn a parsed session into heartbeats.
+ *
+ * Three kinds:
+ *
+ * - **Activity**, `type: "app"`: one per minute the session was doing
+ *   anything — a prompt, a response, a tool result. These are what make the
+ *   time real. With edits as the only beats, a session that read and ran
+ *   things for twenty minutes before changing one line counted one beat, and
+ *   one beat is no time at all.
+ * - **Files**, one per file per window the assistant edited, carrying its
+ *   own line attribution.
+ * - **Tokens**, on the last activity beat, so a conversation's usage is not
+ *   pinned to whichever file happened to be edited last.
+ *
+ * The project comes from where the work happened, not from where the session
+ * started. An edit belongs to the repository its file is in, and activity to
+ * the repository of the directory the session stood in at that moment.
+ * Keying everything on the session's starting directory dropped every
+ * session started in a folder holding several repositories — that folder has
+ * no remote of its own.
+ */
 export function toHeartbeats(
   session: Session,
   resolve: ResolveRepo,

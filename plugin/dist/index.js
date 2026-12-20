@@ -1727,8 +1727,10 @@ function toolPaths(message) {
     add(args.path);
     add(args.notebook_path);
     if (typeof args.command === "string") {
-      for (const m of args.command.matchAll(SHELL_PATH))
-        add(m[1]);
+      for (const m of args.command.matchAll(SHELL_PATH)) {
+        if (!/[\\/]bin[\\/]/.test(m[1]))
+          add(m[1]);
+      }
     }
   }
   return found;
