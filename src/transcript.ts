@@ -294,7 +294,8 @@ export function toolPaths(message: unknown): string[] {
   const found: string[] = [];
   const add = (v: unknown) => {
     if (typeof v !== "string" || found.length >= MAX_PATHS) return;
-    if (!(v.startsWith("/") || /^[A-Za-z]:[\\/]/.test(v))) return;
+    // `//host/x` is what a URL leaves (`https://host/x`), not a path.
+    if (!(/^\/[^/]/.test(v) || /^[A-Za-z]:[\\/]/.test(v))) return;
     if (!found.includes(v)) found.push(v);
   };
   for (const part of content) {

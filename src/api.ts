@@ -2,7 +2,7 @@ import { dirname } from "node:path";
 import { cloudAccountHeader } from "./commands/cloud";
 import { type Latest, readLatest } from "./latest";
 import { SCRATCH_PROJECT as SCRATCH } from "./temporary";
-import type { AiTool, Session } from "./transcript";
+import type { Activity, AiTool, Session } from "./transcript";
 
 /**
  * The two things this plugin needs from the server: a device token, and
@@ -226,6 +226,33 @@ export const ACTIVITY_WINDOW_MS = 60 * 1000;
  * session started in a folder holding several repositories — that folder has
  * no remote of its own.
  */
+/** How far in time a repository stood in or named carries (`toHeartbeats`). */
+const NAMED_REACH_MS = 15 * 60_000;
+
+const slashes = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+
+/**
+ * The paths a line's tools name that lie inside the folder it stands in,
+ * through no hidden folder. The session's own work, not a tool it ran: a
+ * Claude project's thread stands in `/home/user` above its repositories,
+ * while `~/.nvm`, `~/.cargo`, `/opt/homebrew` are clones with a remote
+ * that are nobody's project.
+ */
+export function ownPaths(a: Activity): string[] {
+  if (!a.cwd || !a.paths) return [];
+  const root = slashes(a.cwd);
+  const windows = /^[A-Za-z]:/.test(root);
+  const same = (x: string) => (windows ? x.toLowerCase() : x);
+  return a.paths.filter((p) => {
+    const path = slashes(p);
+    if (!same(path).startsWith(`${same(root)}/`)) return false;
+    return !path
+      .slice(root.length + 1)
+      .split("/")
+      .some((part) => part.startsWith("."));
+  });
+}
+
 export function toHeartbeats(
   session: Session,
   resolve: ResolveRepo,
@@ -273,7 +300,7 @@ export function toHeartbeats(
           .map((e) => real(resolve(dirname(e.path))))
           .find((r) => r != null) ??
         session.activity
-          .flatMap((a) => a.paths ?? [])
+          .flatMap(ownPaths)
           .map((p) => real(resolve(p)))
           .find((r) => r != null) ??
         null;
@@ -323,8 +350,8 @@ export function toHeartbeats(
   // parent of every repository of the project, and often reads them by
   // their full path without changing folder. A temporary folder with no
   // repository to go to says nothing of where the session works.
-  const touched = (a: { paths?: string[] }): Repo | null => {
-    for (const p of a.paths ?? []) {
+  const touched = (a: Activity): Repo | null => {
+    for (const p of ownPaths(a)) {
       const r = attach(resolve(p));
       if (r && (r.remote || r.project !== SCRATCH)) return r;
     }
@@ -336,7 +363,7 @@ export function toHeartbeats(
   // in time. Without any to go by, there is nothing to attribute it to,
   // except in a cloud session: the session's repository from an earlier
   // read, else `outside`.
-  const marks: { at: number; repo: Repo }[] = [];
+  const marks: { at: number; repo: Repo; reach?: number }[] = [];
   for (const { edit, repo } of edits) {
     // A stray file in no repository says nothing of where the session is.
     if (repo !== outside) marks.push({ at: Date.parse(edit.timestamp), repo });
@@ -345,13 +372,17 @@ export function toHeartbeats(
     const here = attach(a.cwd ? resolve(a.cwd) : null);
     const repo =
       here && (here.remote || here.project !== SCRATCH) ? here : touched(a);
-    if (repo) marks.push({ at: Date.parse(a.at), repo });
+    // Standing in a repository, or naming one, says where the session is
+    // for a while, not for the hour after: past NAMED_REACH_MS it says
+    // nothing. An edit keeps no such bound, as before.
+    if (repo) marks.push({ at: Date.parse(a.at), repo, reach: NAMED_REACH_MS });
   }
   const nearest = (at: number): Repo | null => {
     let best: Repo | null = null;
     let bestGap = Number.POSITIVE_INFINITY;
     for (const m of marks) {
       const gap = Math.abs(m.at - at);
+      if (m.reach !== undefined && gap > m.reach) continue;
       if (gap < bestGap) {
         bestGap = gap;
         best = m.repo;

@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, ownPaths, test } from "bun:test";
 import {
   coalesceEdits,
   hideNames,
   MAX_BATCH,
+  ownPaths,
   type Repo,
   repoPath,
   toHeartbeats,
@@ -379,11 +380,11 @@ describe("toHeartbeats", () => {
     // A Claude project's thread stands in /home/user, the parent of every
     // repository, and reads them by full path without changing folder.
     const s = session({
-      cwd: "/home/user",
+      cwd: "/",
       activity: [
-        act("2026-08-01T10:00:00Z", "/home/user", ["/other/src/a.ts"]),
-        act("2026-08-01T10:00:30Z", "/home/user"),
-        act("2026-08-01T10:05:00Z", "/home/user", ["/repo/b.ts"]),
+        act("2026-08-01T10:00:00Z", "/", ["/other/src/a.ts"]),
+        act("2026-08-01T10:00:30Z", "/"),
+        act("2026-08-01T10:05:00Z", "/", ["/repo/b.ts"]),
       ],
     });
     const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
@@ -396,10 +397,10 @@ describe("toHeartbeats", () => {
 
   test("a line that names no repository goes to the one named nearest in time", () => {
     const s = session({
-      cwd: "/home/user",
+      cwd: "/",
       activity: [
-        act("2026-08-01T10:00:00Z", "/home/user"),
-        act("2026-08-01T10:03:00Z", "/home/user", ["/tmp/out.log", "/repo"]),
+        act("2026-08-01T10:00:00Z", "/"),
+        act("2026-08-01T10:03:00Z", "/", ["/tmp/out.log", "/repo"]),
       ],
     });
     const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
@@ -407,6 +408,68 @@ describe("toHeartbeats", () => {
     for (const b of beats) {
       expect(b.project_git_remote).toBe("git@github.com:a/repo.git");
     }
+  });
+
+  test("a path outside the session's folder, or in a hidden one, is not its work", () => {
+    // ~/.nvm, ~/.cargo, Homebrew: clones with a remote that are nobody's project.
+    expect(
+      ownPaths({
+        at: "2026-08-01T10:00:00Z",
+        cwd: "/home/me",
+        paths: [
+          "/home/me/web/a.ts",
+          "/home/me/.nvm/versions/node/bin/node",
+          "/opt/homebrew/bin/x",
+          "/home/meow/b.ts",
+        ],
+      }),
+    ).toEqual(["/home/me/web/a.ts"]);
+    expect(
+      ownPaths({
+        at: "2026-08-01T10:00:00Z",
+        cwd: "C:\\Users\\Me",
+        paths: ["c:\\users\\me\\web\\a.ts"],
+      }),
+    ).toEqual(["c:\\users\\me\\web\\a.ts"]);
+    const s = session({
+      cwd: "/home/user",
+      activity: [act("2026-08-01T10:00:00Z", "/home/user", ["/repo/a.ts"])],
+    });
+    const [b] = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(b?.project).toBe("scratch");
+  });
+
+  test("a repository named carries a quarter of an hour, no more", () => {
+    const s = session({
+      cwd: "/",
+      activity: [
+        act("2026-08-01T10:00:00Z", "/", ["/repo/a.ts"]),
+        act("2026-08-01T10:10:00Z", "/"),
+        act("2026-08-01T11:00:00Z", "/"),
+      ],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(beats.map((b) => b.project_git_remote ?? b.project)).toEqual([
+      "git@github.com:a/repo.git",
+      "git@github.com:a/repo.git",
+      "git@github.com:a/repo.git",
+    ]);
+    // Without the session's repository to fall back on (memory, cwd), the
+    // hour later is scratch: checked on a session that never stood in one.
+    const far = toHeartbeats(
+      session({
+        cwd: "/",
+        activity: [
+          act("2026-08-01T10:00:00Z", "/", ["/repo/a.ts"]),
+          act("2026-08-01T11:00:00Z", "/"),
+        ],
+      }),
+      resolve,
+      "0.1.0",
+    );
+    expect(far.map((b) => b.project_git_remote)).toEqual([
+      "git@github.com:a/repo.git",
+    ]);
   });
 
   test("a folder the session stood in counts as much as a path it named", () => {

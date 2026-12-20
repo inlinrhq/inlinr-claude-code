@@ -342,6 +342,12 @@ describe("toolPaths", () => {
     expect(toolPaths(undefined)).toEqual([]);
   });
 
+  test("takes no URL for a path", () => {
+    expect(
+      toolPaths(use({ command: "curl -s https://api.github.com/x /home/u/a" })),
+    ).toEqual(["/home/u/a"]);
+  });
+
   test("keeps at most eight", () => {
     const command = Array.from({ length: 20 }, (_, i) => `/f/${i}`).join(" ");
     expect(toolPaths(use({ command }))).toHaveLength(8);

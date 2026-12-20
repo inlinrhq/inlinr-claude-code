@@ -378,7 +378,9 @@ writes on your machine — and from Codex's and Gemini CLI's session files:
 
 A session that stands in a folder holding several repositories (a Claude
 project's thread starts in `/home/user`) is counted in the repository its
-tools work on: a file it reads, a folder it searches, a path in a command.
+tools work on: a file it reads, a folder it searches, a path in a command,
+inside the folder it stands in (a tool's own folder, such as `~/.nvm`,
+does not count).
 Those paths are only looked up on your machine to find the repository;
 they are not sent.
 

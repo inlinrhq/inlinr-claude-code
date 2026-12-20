@@ -152,8 +152,11 @@ cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks c
   stands in `/home/user`, the parent of every repository it has) goes to
   the repository its tool calls name: `file_path`, `path`, the absolute
   paths of a shell command (`toolPaths`, eight at most a line, resolved on
-  the machine, never sent), else the repository named or stood in nearest
-  in time, before the session's earlier one or `scratch`.
+  the machine, never sent), counted only inside the folder the line stands
+  in and through no hidden folder (`ownPaths`: `~/.nvm` or Homebrew are
+  clones with a remote, nobody's project), else the repository named or
+  stood in nearest in time, within 15 minutes, before the session's
+  earlier one or `scratch`.
 - The first sync after activation is not throttled (`lastSyncAt` null):
   a thread shows as tracked from its first tool call.
 - In a cloud session no command signs in. `status` shows both ways (the

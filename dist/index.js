@@ -833,6 +833,21 @@ function repoPath(file, root) {
   return f.split("/").filter(Boolean).pop() ?? f;
 }
 var ACTIVITY_WINDOW_MS = 60 * 1000;
+var NAMED_REACH_MS = 15 * 60000;
+var slashes = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+function ownPaths(a) {
+  if (!a.cwd || !a.paths)
+    return [];
+  const root = slashes(a.cwd);
+  const windows = /^[A-Za-z]:/.test(root);
+  const same = (x) => windows ? x.toLowerCase() : x;
+  return a.paths.filter((p) => {
+    const path = slashes(p);
+    if (!same(path).startsWith(`${same(root)}/`))
+      return false;
+    return !path.slice(root.length + 1).split("/").some((part) => part.startsWith("."));
+  });
+}
 function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = null) {
   const plugin = `claude-code-inlinr/${pluginVersion}`;
   const base = {
@@ -846,7 +861,7 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
   let seen;
   const seenHere = () => {
     if (seen === undefined)
-      seen = real(session.cwd ? resolve(session.cwd) : null) ?? session.activity.map((a) => real(a.cwd ? resolve(a.cwd) : null)).find((r) => r != null) ?? session.edits.map((e) => real(resolve(dirname(e.path)))).find((r) => r != null) ?? session.activity.flatMap((a) => a.paths ?? []).map((p) => real(resolve(p))).find((r) => r != null) ?? null;
+      seen = real(session.cwd ? resolve(session.cwd) : null) ?? session.activity.map((a) => real(a.cwd ? resolve(a.cwd) : null)).find((r) => r != null) ?? session.edits.map((e) => real(resolve(dirname(e.path)))).find((r) => r != null) ?? session.activity.flatMap(ownPaths).map((p) => real(resolve(p))).find((r) => r != null) ?? null;
     return seen;
   };
   let home;
@@ -881,7 +896,7 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
     ai_line_changes: edit.lineChanges
   }));
   const touched = (a) => {
-    for (const p of a.paths ?? []) {
+    for (const p of ownPaths(a)) {
       const r = attach(resolve(p));
       if (r && (r.remote || r.project !== SCRATCH_PROJECT))
         return r;
@@ -897,13 +912,15 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
     const here = attach(a.cwd ? resolve(a.cwd) : null);
     const repo = here && (here.remote || here.project !== SCRATCH_PROJECT) ? here : touched(a);
     if (repo)
-      marks.push({ at: Date.parse(a.at), repo });
+      marks.push({ at: Date.parse(a.at), repo, reach: NAMED_REACH_MS });
   }
   const nearest = (at) => {
     let best = null;
     let bestGap = Number.POSITIVE_INFINITY;
     for (const m of marks) {
       const gap = Math.abs(m.at - at);
+      if (m.reach !== undefined && gap > m.reach)
+        continue;
       if (gap < bestGap) {
         bestGap = gap;
         best = m.repo;
@@ -1694,7 +1711,7 @@ function toolPaths(message) {
   const add = (v) => {
     if (typeof v !== "string" || found.length >= MAX_PATHS)
       return;
-    if (!(v.startsWith("/") || /^[A-Za-z]:[\\/]/.test(v)))
+    if (!(/^\/[^/]/.test(v) || /^[A-Za-z]:[\\/]/.test(v)))
       return;
     if (!found.includes(v))
       found.push(v);
