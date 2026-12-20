@@ -166,7 +166,11 @@ export async function activate(
     }
     if (result.status === "expired") break;
     if (result.status === "denied") {
-      console.error(`  Activation failed: ${result.error}`);
+      console.error(
+        result.error === "invalid_grant"
+          ? "  This code was already used or is unknown. Run activation again."
+          : `  Activation failed: ${result.error}`,
+      );
       // A refusal the server should never give a waiting code: ours to fix,
       // and the person, who sees only this line, may simply give up.
       await reportFailure(

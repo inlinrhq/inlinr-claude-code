@@ -769,12 +769,19 @@ async function startDeviceFlow(apiUrl, hostname, platform, editor = "claude-code
   return await res.json();
 }
 var passing = (status) => status === 429 || status >= 500;
+var POLL_TIMEOUT_MS = 1e4;
 async function pollDeviceToken(apiUrl, deviceCode) {
-  const res = await fetch(`${apiUrl}/api/auth/device/token`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ device_code: deviceCode })
-  });
+  let res;
+  try {
+    res = await fetch(`${apiUrl}/api/auth/device/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device_code: deviceCode }),
+      signal: AbortSignal.timeout(POLL_TIMEOUT_MS)
+    });
+  } catch {
+    return { status: "pending" };
+  }
   const body = await res.json().catch(() => ({}));
   if (res.ok && typeof body.access_token === "string") {
     return { status: "ok", token: body.access_token };
@@ -783,9 +790,8 @@ async function pollDeviceToken(apiUrl, deviceCode) {
     return { status: "pending" };
   if (passing(res.status))
     return { status: "pending" };
-  if (body.error === "expired_token" || body.error === "invalid_grant") {
+  if (body.error === "expired_token")
     return { status: "expired" };
-  }
   return {
     status: "denied",
     error: typeof body.error === "string" ? body.error : `HTTP ${res.status}`
@@ -1186,7 +1192,7 @@ async function activate(config, {
     if (result.status === "expired")
       break;
     if (result.status === "denied") {
-      console.error(`  Activation failed: ${result.error}`);
+      console.error(result.error === "invalid_grant" ? "  This code was already used or is unknown. Run activation again." : `  Activation failed: ${result.error}`);
       await reportFailure(new Error(`device token refused: ${result.error}`), "activate");
       return 1;
     }

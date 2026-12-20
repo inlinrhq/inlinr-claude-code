@@ -59,6 +59,8 @@ export async function startDeviceFlow(
 export const passing = (status: number): boolean =>
   status === 429 || status >= 500;
 
+const POLL_TIMEOUT_MS = 10_000;
+
 export type PollResult =
   | { status: "pending" }
   | { status: "expired" }
@@ -69,11 +71,19 @@ export async function pollDeviceToken(
   apiUrl: string,
   deviceCode: string,
 ): Promise<PollResult> {
-  const res = await fetch(`${apiUrl}/api/auth/device/token`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ device_code: deviceCode }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${apiUrl}/api/auth/device/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device_code: deviceCode }),
+      signal: AbortSignal.timeout(POLL_TIMEOUT_MS),
+    });
+  } catch {
+    // A network blip or a stalled answer while the person is in the
+    // browser: the next poll will tell, and the deadline bounds the wait.
+    return { status: "pending" };
+  }
 
   const body = (await res.json().catch(() => ({}))) as {
     access_token?: unknown;
@@ -89,11 +99,11 @@ export async function pollDeviceToken(
   // A 5xx or a rate limit in the middle of the wait: the next poll will
   // tell. It used to end the activation while the browser was approving.
   if (passing(res.status)) return { status: "pending" };
-  // The code ran out, or the server's daily cleanup already deleted it:
-  // nobody approved it in time.
-  if (body.error === "expired_token" || body.error === "invalid_grant") {
-    return { status: "expired" };
-  }
+  // The code ran out: nobody approved it in time. `invalid_grant` (no such
+  // code) is not that: before the deadline it means the code was already
+  // used, such as an approval whose answer was lost to a 502, and stays a
+  // refusal worth reporting.
+  if (body.error === "expired_token") return { status: "expired" };
   return {
     status: "denied",
     error: typeof body.error === "string" ? body.error : `HTTP ${res.status}`,

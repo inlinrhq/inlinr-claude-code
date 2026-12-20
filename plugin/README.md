@@ -1,7 +1,7 @@
 # inlinr for Claude Code
 
 Tracks the time you spend with Claude Code, Codex and Gemini CLI, the tokens
-used and the lines the assistant wrote, on [inlinr.com](https://inlinr.com/?utm_source=inlinr-claude-code&utm_medium=readme).
+used and the lines the assistant wrote, on [inlinr.com](https://inlinr.com/#utm_source=inlinr-claude-code&utm_medium=readme).
 
 - Install: `/plugin install inlinr --marketplace inlinrhq/inlinr-claude-code`
 - Connect once with `/inlinr:activate`. Nothing is sent before that. The

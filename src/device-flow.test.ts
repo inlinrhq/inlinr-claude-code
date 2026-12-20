@@ -37,15 +37,26 @@ describe("pollDeviceToken", () => {
     expect((await pollDeviceToken("http://x", "dc")).status).toBe("pending");
   });
 
-  test("expired when the code ran out or was cleaned up", async () => {
+  test("expired when the code ran out", async () => {
     answer(400, { error: "expired_token" });
     expect(await pollDeviceToken("http://x", "dc")).toEqual({
       status: "expired",
     });
+  });
+
+  test("an unknown or used code is a refusal, not an expiry", async () => {
     answer(400, { error: "invalid_grant" });
     expect(await pollDeviceToken("http://x", "dc")).toEqual({
-      status: "expired",
+      status: "denied",
+      error: "invalid_grant",
     });
+  });
+
+  test("keeps waiting through a network blip", async () => {
+    globalThis.fetch = (async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    expect((await pollDeviceToken("http://x", "dc")).status).toBe("pending");
   });
 
   test("denied for any other refusal", async () => {
