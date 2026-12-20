@@ -1,7 +1,8 @@
 import { dirname } from "node:path";
 import { cloudAccountHeader } from "./commands/cloud";
 import { type Latest, readLatest } from "./latest";
-import type { AiTool, Session } from "./transcript";
+import { SCRATCH_PROJECT as SCRATCH } from "./temporary";
+import type { Activity, AiTool, Session } from "./transcript";
 
 /**
  * The two things this plugin needs from the server: a device token, and
@@ -232,6 +233,33 @@ export function repoPath(file: string, root: string): string {
  */
 export const ACTIVITY_WINDOW_MS = 60 * 1000;
 
+/** How far in time a repository stood in or named carries (`toHeartbeats`). */
+const NAMED_REACH_MS = 15 * 60_000;
+
+const slashes = (p: string) => p.replace(/\\/g, "/").replace(/\/+$/, "");
+
+/**
+ * The paths a line's tools name that lie inside the folder it stands in,
+ * through no hidden folder. The session's own work, not a tool it ran: a
+ * Claude project's thread stands in `/home/user` above its repositories,
+ * while `~/.nvm`, `~/.cargo`, `/opt/homebrew` are clones with a remote
+ * that are nobody's project.
+ */
+export function ownPaths(a: Activity): string[] {
+  if (!a.cwd || !a.paths) return [];
+  const root = slashes(a.cwd);
+  const windows = /^[A-Za-z]:/.test(root);
+  const same = (x: string) => (windows ? x.toLowerCase() : x);
+  return a.paths.filter((p) => {
+    const path = slashes(p);
+    if (!same(path).startsWith(`${same(root)}/`)) return false;
+    return !path
+      .slice(root.length + 1)
+      .split("/")
+      .some((part) => part.startsWith("."));
+  });
+}
+
 /**
  * Turn a parsed session into heartbeats.
  *
@@ -300,6 +328,10 @@ export function toHeartbeats(
         session.edits
           .map((e) => real(resolve(dirname(e.path))))
           .find((r) => r != null) ??
+        session.activity
+          .flatMap(ownPaths)
+          .map((p) => real(resolve(p)))
+          .find((r) => r != null) ??
         null;
     return seen;
   };
@@ -341,21 +373,48 @@ export function toHeartbeats(
     ai_line_changes: edit.lineChanges,
   }));
 
+  // The repository a line's tool calls name (a file read, a folder
+  // searched, a path in a command), when the session stands in no
+  // repository: a Claude project's thread starts in `/home/user`, the
+  // parent of every repository of the project, and often reads them by
+  // their full path without changing folder. A temporary folder with no
+  // repository to go to says nothing of where the session works.
+  const touched = (a: Activity): Repo | null => {
+    for (const p of ownPaths(a)) {
+      const r = attach(resolve(p));
+      if (r && (r.remote || r.project !== SCRATCH)) return r;
+    }
+    return null;
+  };
+
   // Activity in a directory with no repository — the parent folder of
-  // several — goes to the repository the session was editing nearest in
-  // time. Without any edit to go by, there is nothing to attribute it to,
+  // several — goes to the repository the session edited or named nearest
+  // in time. Without any to go by, there is nothing to attribute it to,
   // except in a cloud session: the session's repository from an earlier
   // read, else `outside`.
-  const nearestEdit = (at: number): Repo | null => {
+  const marks: { at: number; repo: Repo; reach?: number }[] = [];
+  for (const { edit, repo } of edits) {
+    // A stray file in no repository says nothing of where the session is.
+    if (repo !== outside) marks.push({ at: Date.parse(edit.timestamp), repo });
+  }
+  for (const a of session.activity) {
+    const here = attach(a.cwd ? resolve(a.cwd) : null);
+    const repo =
+      here && (here.remote || here.project !== SCRATCH) ? here : touched(a);
+    // Standing in a repository, or naming one, says where the session is
+    // for a while, not for the hour after: past NAMED_REACH_MS it says
+    // nothing. An edit keeps no such bound, as before.
+    if (repo) marks.push({ at: Date.parse(a.at), repo, reach: NAMED_REACH_MS });
+  }
+  const nearest = (at: number): Repo | null => {
     let best: Repo | null = null;
     let bestGap = Number.POSITIVE_INFINITY;
-    for (const { edit, repo } of edits) {
-      // A stray file in no repository says nothing of where the session is.
-      if (repo === outside) continue;
-      const gap = Math.abs(Date.parse(edit.timestamp) - at);
+    for (const m of marks) {
+      const gap = Math.abs(m.at - at);
+      if (m.reach !== undefined && gap > m.reach) continue;
       if (gap < bestGap) {
         bestGap = gap;
-        best = repo;
+        best = m.repo;
       }
     }
     return best;
@@ -367,7 +426,8 @@ export function toHeartbeats(
     if (Number.isNaN(at)) continue;
     const repo =
       attach(a.cwd ? resolve(a.cwd) : null) ??
-      nearestEdit(at) ??
+      touched(a) ??
+      nearest(at) ??
       (outside ? (homeRepo() ?? outside) : null);
     if (!repo) continue;
     // By project: an attached copy shares its repository's minute.

@@ -70,7 +70,10 @@ export async function sync(
       ...config,
       tokenTag: tag,
       lastParsedAt: new Date().toISOString(),
-      lastSyncAt: new Date().toISOString(),
+      // No sync yet: the first hook after this one sends at once, rather
+      // than two minutes in. A thread that has just started shows as
+      // tracked while it works, not once its first task is over.
+      lastSyncAt: null,
       files: otherToken ? {} : config.files,
     });
     return 0;
