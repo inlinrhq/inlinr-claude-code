@@ -83,6 +83,7 @@ in `cmd.exe` either. Claude Code substitutes `${CLAUDE_PLUGIN_ROOT}` for us.
 |---|---|
 | `/inlinr:activate` | Connect this machine. Opens a page, you approve it there. |
 | `/inlinr:status` | Which build is running and whether a newer one is out, whether it is connected, when it last synced, how many transcripts are in scope. In a cloud session: which way tracks it, the setup line or the inlinr connector, and, with the connector, the session's time, today's and the week's. |
+| `/inlinr:activate`, then the last 30 days | Once the hooks are in, `activate` offers to send your Claude Code work of the 30 days before it, read from the transcripts already on the machine. Only on a yes, only once, never after a pause or a sign-out. |
 | `/inlinr:deactivate` | Pause Claude Code tracking here, or disconnect the machine (asks which). |
 | `/inlinr:cloud` | How to track Claude Code cloud sessions: the inlinr connector first, then the setup line from inlinr.com. Connects nothing. See [Cloud sessions](#cloud-sessions). |
 | `/inlinr:upgrade <package> [version]` | Upgrade an npm dependency: reads its breaking changes, migration guides and advisories from inlinr, finds where the code uses it, upgrades, fixes and runs your checks. Only the package name and the two versions are sent. |
@@ -383,6 +384,10 @@ inside the folder it stands in (a tool's own folder, such as `~/.nvm`,
 does not count).
 Those paths are only looked up on your machine to find the repository;
 they are not sent.
+
+Nothing from before activation is sent, unless you accept the offer of
+`/inlinr:activate` to send the last 30 days: then the transcripts of those
+30 days are read once, and the same fields as above go out.
 
 Work that cannot be tied to any git repository is skipped on a machine:
 there is no project to attribute it to, and such a folder is often the

@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { refreshFromPlugin, refreshStandalone } from "./agents/setup";
 import { activate } from "./commands/activate";
+import { backfill } from "./commands/backfill";
 import { claudeDir } from "./commands/cloud";
 import { deactivate } from "./commands/deactivate";
 import { sessionCheck } from "./commands/session-check";
@@ -59,6 +60,7 @@ async function main(): Promise<number> {
     return deactivate(config, mode);
   }
   if (args[0] === "status") return status(config);
+  if (args[0] === "backfill") return backfill(config);
   if (args[0] === "session-check") return sessionCheck(config);
   if (args[0] === "--version") {
     console.log(VERSION);

@@ -81,6 +81,8 @@ export async function activate(
           tokenTag: tokenTag(current.token),
           lastParsedAt: new Date().toISOString(),
           lastSyncAt: null,
+          // Resumed after a pause: what happened meanwhile is never sent.
+          backfilledAt: config.backfilledAt ?? new Date().toISOString(),
           files: {},
         });
         console.log(
@@ -149,6 +151,13 @@ export async function activate(
           tokenTag: tokenTag(result.token),
           paused: false,
           lastParsedAt: new Date().toISOString(),
+          // A machine tracked or paused before: its past belongs to that
+          // connection, so no backfill under this one.
+          backfilledAt:
+            config.backfilledAt ??
+            (config.lastParsedAt || config.paused
+              ? new Date().toISOString()
+              : null),
           files: {},
         },
         "set",

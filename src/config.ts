@@ -78,6 +78,11 @@ export type Config = {
    * the running version is older.
    */
   latest?: Latest | null;
+  /**
+   * ISO. When `backfill` sent the days before activation, so it runs once
+   * per activation.
+   */
+  backfilledAt?: string | null;
   files: Record<string, FileState>;
 };
 
@@ -150,6 +155,8 @@ export function load(): Config {
           ? raw.paused
           : !deviceToken && !lastParsedAt,
       latest: readLatest(raw),
+      backfilledAt:
+        typeof raw.backfilledAt === "string" ? raw.backfilledAt : null,
       files: raw.files && typeof raw.files === "object" ? raw.files : {},
     };
   } catch {

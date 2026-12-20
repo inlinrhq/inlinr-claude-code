@@ -101,6 +101,7 @@ function load() {
       tokenTag: typeof raw.tokenTag === "string" ? raw.tokenTag : null,
       paused: typeof raw.paused === "boolean" ? raw.paused : !deviceToken && !lastParsedAt,
       latest: readLatest(raw),
+      backfilledAt: typeof raw.backfilledAt === "string" ? raw.backfilledAt : null,
       files: raw.files && typeof raw.files === "object" ? raw.files : {}
     };
   } catch {
@@ -984,7 +985,7 @@ function hideNames(beats, hide) {
 }
 var MAX_BATCH = 1000;
 async function sendHeartbeats(apiUrl, as, beats) {
-  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : "token" in as ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
+  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : ("token" in as) ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
   let accepted = 0;
   let latest = null;
   for (let i = 0;i < beats.length; i += MAX_BATCH) {
@@ -1067,6 +1068,7 @@ async function activate(config, {
           tokenTag: tokenTag(current.token),
           lastParsedAt: new Date().toISOString(),
           lastSyncAt: null,
+          backfilledAt: config.backfilledAt ?? new Date().toISOString(),
           files: {}
         });
         console.log("  This machine is already connected. Tracking starts now.");
@@ -1100,6 +1102,7 @@ async function activate(config, {
         tokenTag: tokenTag(result.token),
         paused: false,
         lastParsedAt: new Date().toISOString(),
+        backfilledAt: config.backfilledAt ?? (config.lastParsedAt || config.paused ? new Date().toISOString() : null),
         files: {}
       }, "set");
       previous.delete(result.token);
@@ -1116,6 +1119,373 @@ async function activate(config, {
   }
   console.error("  That code expired. Run activation again.");
   return 1;
+}
+
+// src/repo.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { existsSync as existsSync2, statSync as statSync3 } from "node:fs";
+import { basename as basename2, dirname as dirname2 } from "node:path";
+function git(cwd, args) {
+  try {
+    return execFileSync2("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 3000
+    }).trim();
+  } catch {
+    return "";
+  }
+}
+function firstRemote(root) {
+  const name = git(root, ["remote"]).split(`
+`)[0]?.trim();
+  return name ? git(root, ["remote", "get-url", name]) : "";
+}
+function repoResolver() {
+  const cache = new Map;
+  const lookup = (dir) => {
+    const root = git(dir, ["rev-parse", "--show-toplevel"]);
+    if (!root)
+      return null;
+    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
+    const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename2(root);
+    if (!remote && !project)
+      return null;
+    const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    return {
+      remote,
+      project,
+      root,
+      branch: branch === "HEAD" ? "" : branch
+    };
+  };
+  return (dir) => {
+    let d = dir;
+    while (d && !existsSync2(d)) {
+      const up = dirname2(d);
+      if (up === d)
+        return null;
+      d = up;
+    }
+    if (!d)
+      return null;
+    try {
+      if (statSync3(d).isFile())
+        d = dirname2(d);
+    } catch {
+      return null;
+    }
+    const hit = cache.get(d);
+    if (hit !== undefined)
+      return hit;
+    const repo = lookup(d);
+    cache.set(d, repo);
+    return repo;
+  };
+}
+
+// src/sessions.ts
+import {
+  closeSync as closeSync2,
+  openSync as openSync2,
+  readdirSync as readdirSync4,
+  readSync,
+  statSync as statSync4
+} from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { join as join5 } from "node:path";
+function claudeProjectsDir() {
+  const override = process.env.CLAUDE_CONFIG_DIR?.trim();
+  return join5(override || join5(homedir4(), ".claude"), "projects");
+}
+function transcripts() {
+  const root = claudeProjectsDir();
+  const out = [];
+  const walk = (dir, subagent) => {
+    let entries;
+    try {
+      entries = readdirSync4(dir, { withFileTypes: true, encoding: "utf8" });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = join5(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name === "tool-results")
+          continue;
+        walk(full, subagent || e.name === "subagents");
+        continue;
+      }
+      if (!e.name.endsWith(".jsonl"))
+        continue;
+      try {
+        const st = statSync4(full);
+        out.push({
+          tool: "claude-code",
+          key: full,
+          path: full,
+          size: st.size,
+          mtime: st.mtime,
+          subagent
+        });
+      } catch {}
+    }
+  };
+  walk(root, false);
+  return out;
+}
+function sessionFiles() {
+  return [...transcripts(), ...codexFiles(), ...geminiFiles()];
+}
+function readFrom(path, offset, size) {
+  const length = size - offset;
+  if (length <= 0)
+    return { text: "", end: offset };
+  const buf = Buffer.alloc(length);
+  const fd = openSync2(path, "r");
+  let read = 0;
+  try {
+    read = readSync(fd, buf, 0, length, offset);
+  } finally {
+    closeSync2(fd);
+  }
+  const last = buf.subarray(0, read).lastIndexOf(10);
+  if (last < 0)
+    return { text: "", end: offset };
+  return {
+    text: buf.subarray(0, last + 1).toString("utf8"),
+    end: offset + last + 1
+  };
+}
+function hasNew(config, t) {
+  const state = config.files[t.key];
+  if (state)
+    return t.size !== state.offset;
+  const since = config.lastParsedAt ? Date.parse(config.lastParsedAt) : Number.NaN;
+  return Number.isNaN(since) || t.mtime.getTime() > since;
+}
+
+// src/transcript.ts
+var emptyTokens = () => ({
+  input: 0,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output: 0
+});
+var n = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
+function parseTranscript(content, options = {}) {
+  const sinceMs = options.since ? options.since.getTime() : null;
+  const untilMs = options.until ? options.until.getTime() : null;
+  let id = "";
+  let cwd = "";
+  let model = "";
+  const tokens = emptyTokens();
+  const edits = [];
+  const activity = [];
+  let firstSeen = null;
+  let lastSeen = null;
+  let carry = options.carry ?? null;
+  const seen = new Map;
+  if (carry)
+    seen.set(carry.id, carry);
+  for (const raw of content.split(`
+`)) {
+    const line = raw.trim();
+    if (!line)
+      continue;
+    let entry;
+    try {
+      entry = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (entry.isSidechain === true && !options.subagent)
+      continue;
+    const ts = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN;
+    if (Number.isNaN(ts))
+      continue;
+    if (typeof entry.sessionId === "string" && entry.sessionId)
+      id = entry.sessionId;
+    if (typeof entry.cwd === "string" && entry.cwd)
+      cwd = entry.cwd;
+    if (sinceMs !== null && ts <= sinceMs)
+      continue;
+    if (untilMs !== null && ts > untilMs)
+      continue;
+    const message = entry.message;
+    const result = entry.toolUseResult;
+    if (!message && !result)
+      continue;
+    if (firstSeen === null || ts < firstSeen)
+      firstSeen = ts;
+    if (lastSeen === null || ts > lastSeen)
+      lastSeen = ts;
+    const at = new Date(ts).toISOString();
+    const paths = toolPaths(message);
+    activity.push(paths.length > 0 ? { at, cwd, paths } : { at, cwd });
+    if (message && typeof message.model === "string" && message.model && !message.model.startsWith("<")) {
+      model = message.model;
+    }
+    const usage = message?.usage ?? entry.usage ?? null;
+    if (usage) {
+      const next = {
+        input: n(usage.input_tokens),
+        cacheRead: n(usage.cache_read_input_tokens),
+        cacheWrite: n(usage.cache_creation_input_tokens),
+        output: n(usage.output_tokens)
+      };
+      const key = typeof message?.id === "string" && message.id ? message.id : "";
+      const before = key && seen.get(key) || emptyTokens();
+      tokens.input += next.input - before.input;
+      tokens.cacheRead += next.cacheRead - before.cacheRead;
+      tokens.cacheWrite += next.cacheWrite - before.cacheWrite;
+      tokens.output += next.output - before.output;
+      if (key)
+        seen.set(key, next);
+      carry = key ? { id: key, ...next } : null;
+    }
+    if (result && typeof result.filePath === "string" && result.filePath) {
+      const patch = Array.isArray(result.structuredPatch) ? result.structuredPatch : [];
+      let added = 0;
+      let removed = 0;
+      for (const hunk of patch) {
+        added += n(hunk.newLines);
+        removed += n(hunk.oldLines);
+      }
+      edits.push({
+        path: result.filePath,
+        timestamp: at,
+        lineChanges: added - removed,
+        linesAdded: added,
+        linesRemoved: removed,
+        cwd
+      });
+    }
+  }
+  if (!id)
+    return null;
+  return {
+    tool: "claude-code",
+    id,
+    cwd,
+    model,
+    tokens,
+    edits,
+    activity,
+    firstSeen: firstSeen === null ? null : new Date(firstSeen).toISOString(),
+    lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
+    carry
+  };
+}
+var MAX_PATHS = 8;
+var SHELL_PATH = /(?:^|[\s'"=:(])((?:\/|[A-Za-z]:[\\/])[^\s'"`;|&<>()$*?]+)/g;
+function toolPaths(message) {
+  const content = message?.content;
+  if (!Array.isArray(content))
+    return [];
+  const found = [];
+  const add = (v) => {
+    if (typeof v !== "string" || found.length >= MAX_PATHS)
+      return;
+    if (!(/^\/[^/]/.test(v) || /^[A-Za-z]:[\\/]/.test(v)))
+      return;
+    if (!found.includes(v))
+      found.push(v);
+  };
+  for (const part of content) {
+    if (!part || typeof part !== "object")
+      continue;
+    const { type, input } = part;
+    if (type !== "tool_use" || !input || typeof input !== "object")
+      continue;
+    const args = input;
+    add(args.file_path);
+    add(args.path);
+    add(args.notebook_path);
+    if (typeof args.command === "string") {
+      for (const m of args.command.matchAll(SHELL_PATH)) {
+        const path = m[1] ?? "";
+        if (!/[\\/]bin[\\/]/.test(path))
+          add(path);
+      }
+    }
+  }
+  return found;
+}
+function isEmpty(session) {
+  return session.edits.length === 0 && session.activity.length === 0 && session.tokens.input === 0 && session.tokens.output === 0 && session.tokens.cacheRead === 0 && session.tokens.cacheWrite === 0;
+}
+
+// src/version.ts
+var VERSION = "0.12.0";
+
+// src/commands/backfill.ts
+var DAY_MS = 86400000;
+var BACKFILL_DAYS = 30;
+function backfillRefusal(config) {
+  if (process.env.CLAUDE_CODE_REMOTE === "true")
+    return "cloud";
+  if (config.paused)
+    return "paused";
+  if (!tokenSource(config) || !config.lastParsedAt)
+    return "not-connected";
+  if (config.backfilledAt)
+    return "done";
+  if (machineBehavior().pausedUntil)
+    return "machine-paused";
+  return null;
+}
+var SAY = {
+  cloud: "A cloud session has no past transcripts on this machine to send.",
+  "not-connected": "This machine is not connected: run /inlinr:activate first.",
+  paused: "Tracking is paused here: nothing is sent.",
+  done: "The days before activation were already sent, or tracking was paused or moved to another account since: nothing more is sent.",
+  "machine-paused": "This machine is paused (inlinr pause): nothing is sent."
+};
+async function backfill(config) {
+  const refusal = backfillRefusal(config);
+  if (refusal) {
+    console.log(`  ${SAY[refusal]}`);
+    return refusal === "not-connected" ? 1 : 0;
+  }
+  const source = tokenSource(config);
+  const until = new Date(config.lastParsedAt);
+  const from = new Date(Date.now() - BACKFILL_DAYS * DAY_MS);
+  if (from >= until) {
+    save({ ...config, backfilledAt: new Date().toISOString() });
+    console.log("  Activated more than 30 days ago: nothing to send.");
+    return 0;
+  }
+  const resolve = repoResolver();
+  const beats = [];
+  for (const t of transcripts()) {
+    if (t.mtime.getTime() <= from.getTime())
+      continue;
+    let text;
+    try {
+      text = readFrom(t.path, 0, t.size).text;
+    } catch {
+      continue;
+    }
+    const session = parseTranscript(text, {
+      since: from,
+      until,
+      subagent: t.subagent
+    });
+    if (!session || isEmpty(session))
+      continue;
+    beats.push(...toHeartbeats(session, resolve, VERSION, {}, null));
+  }
+  const sendable = hideNames(beats, machineBehavior());
+  let accepted = 0;
+  if (sendable.length > 0) {
+    ({ accepted } = await sendHeartbeats(config.apiUrl, { token: source?.token ?? "" }, sendable));
+  }
+  save({ ...config, backfilledAt: new Date().toISOString() });
+  const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
+  console.log(sendable.length === 0 ? `  Nothing from Claude Code in the ${days} days before activation.` : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`);
+  return 0;
 }
 
 // src/commands/deactivate.ts
@@ -1136,7 +1506,14 @@ async function deactivate(config, mode) {
     return 0;
   }
   if (mode === "pause") {
-    save({ ...config, paused: true, lastParsedAt: null, files: {} });
+    const backfilledAt = config.backfilledAt ?? new Date().toISOString();
+    save({
+      ...config,
+      paused: true,
+      lastParsedAt: null,
+      backfilledAt,
+      files: {}
+    });
     console.log("  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.");
     if (source.from === "machine") {
       console.log("  The inlinr extension and CLI keep this machine's connection.");
@@ -1153,6 +1530,7 @@ async function deactivate(config, mode) {
     paused: false,
     lastParsedAt: null,
     lastSyncAt: null,
+    backfilledAt: config.backfilledAt ?? new Date().toISOString(),
     files: {}
   }, "set");
   console.log(revoked ? "  Disconnected. The device has been revoked on inlinr.com too." : "  Disconnected locally. inlinr.com could not be reached, so remove the device from Settings when you can.");
@@ -1172,12 +1550,12 @@ import { readFileSync as readFileSync7 } from "node:fs";
 
 // src/failure.ts
 import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6 } from "node:fs";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 
 // src/report.ts
 import { mkdirSync as mkdirSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync3 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { join as join5 } from "node:path";
+import { homedir as homedir5 } from "node:os";
+import { join as join6 } from "node:path";
 var RESEND_AFTER_MS = 24 * 60 * 60 * 1000;
 var FORGET_AFTER_MS = 7 * RESEND_AFTER_MS;
 var TIMEOUT_MS = 3000;
@@ -1202,7 +1580,7 @@ function isServersOrNetworks(err) {
   const code = err.code;
   return typeof code === "string" && /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_)/.test(code);
 }
-function scrubHome(text, home = homedir4()) {
+function scrubHome(text, home = homedir5()) {
   if (home.length < 3)
     return text;
   return text.split(home).join("~").split(home.replace(/\\/g, "/")).join("~");
@@ -1237,7 +1615,7 @@ async function reportError(context, err, opts) {
         delete sent[k];
     }
     try {
-      mkdirSync3(join5(opts.statePath, ".."), { recursive: true });
+      mkdirSync3(join6(opts.statePath, ".."), { recursive: true });
       writeFileSync3(opts.statePath, JSON.stringify(sent), { mode: 384 });
     } catch {}
     const body = JSON.stringify({
@@ -1259,11 +1637,8 @@ async function reportError(context, err, opts) {
   } catch {}
 }
 
-// src/version.ts
-var VERSION = "0.11.1";
-
 // src/failure.ts
-var logPath = () => join6(configDir(), "claude-code.log");
+var logPath = () => join7(configDir(), "claude-code.log");
 function logFailure(err) {
   try {
     const line = `${new Date().toISOString()} ${err?.message ?? String(err)}
@@ -1275,13 +1650,13 @@ function logFailure(err) {
 async function reportFailure(err) {
   let configToml = null;
   try {
-    configToml = readFileSync6(join6(configDir(), "config.toml"), "utf8");
+    configToml = readFileSync6(join7(configDir(), "config.toml"), "utf8");
   } catch {}
   await reportError("sync", err, {
     apiUrl: load().apiUrl,
     version: VERSION,
     enabled: reportsEnabled(process.env, configToml),
-    statePath: join6(configDir(), "error-reports-claude-code.json")
+    statePath: join7(configDir(), "error-reports-claude-code.json")
   });
 }
 
@@ -1419,91 +1794,8 @@ function setup(tool, remove = false) {
 }
 
 // src/commands/status.ts
-import { existsSync as existsSync2 } from "node:fs";
+import { existsSync as existsSync3 } from "node:fs";
 import { hostname as hostname2 } from "node:os";
-
-// src/sessions.ts
-import {
-  closeSync as closeSync2,
-  openSync as openSync2,
-  readdirSync as readdirSync4,
-  readSync,
-  statSync as statSync3
-} from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { join as join7 } from "node:path";
-function claudeProjectsDir() {
-  const override = process.env.CLAUDE_CONFIG_DIR?.trim();
-  return join7(override || join7(homedir5(), ".claude"), "projects");
-}
-function transcripts() {
-  const root = claudeProjectsDir();
-  const out = [];
-  const walk = (dir, subagent) => {
-    let entries;
-    try {
-      entries = readdirSync4(dir, { withFileTypes: true, encoding: "utf8" });
-    } catch {
-      return;
-    }
-    for (const e of entries) {
-      const full = join7(dir, e.name);
-      if (e.isDirectory()) {
-        if (e.name === "tool-results")
-          continue;
-        walk(full, subagent || e.name === "subagents");
-        continue;
-      }
-      if (!e.name.endsWith(".jsonl"))
-        continue;
-      try {
-        const st = statSync3(full);
-        out.push({
-          tool: "claude-code",
-          key: full,
-          path: full,
-          size: st.size,
-          mtime: st.mtime,
-          subagent
-        });
-      } catch {}
-    }
-  };
-  walk(root, false);
-  return out;
-}
-function sessionFiles() {
-  return [...transcripts(), ...codexFiles(), ...geminiFiles()];
-}
-function readFrom(path, offset, size) {
-  const length = size - offset;
-  if (length <= 0)
-    return { text: "", end: offset };
-  const buf = Buffer.alloc(length);
-  const fd = openSync2(path, "r");
-  let read = 0;
-  try {
-    read = readSync(fd, buf, 0, length, offset);
-  } finally {
-    closeSync2(fd);
-  }
-  const last = buf.subarray(0, read).lastIndexOf(10);
-  if (last < 0)
-    return { text: "", end: offset };
-  return {
-    text: buf.subarray(0, last + 1).toString("utf8"),
-    end: offset + last + 1
-  };
-}
-function hasNew(config, t) {
-  const state = config.files[t.key];
-  if (state)
-    return t.size !== state.offset;
-  const since = config.lastParsedAt ? Date.parse(config.lastParsedAt) : Number.NaN;
-  return Number.isNaN(since) || t.mtime.getTime() > since;
-}
-
-// src/commands/status.ts
 async function status(config) {
   if (process.env.CLAUDE_CODE_REMOTE === "true")
     return cloudStatus(config);
@@ -1544,7 +1836,7 @@ async function status(config) {
     console.log("  so this is expected on a machine where you have not used it yet.");
   }
   const log = logPath();
-  if (existsSync2(log)) {
+  if (existsSync3(log)) {
     console.log("");
     console.log(`  Errors have been logged to ${log}`);
   }
@@ -1583,7 +1875,7 @@ async function cloudStatus(config) {
   console.log("");
   console.log("  A session that works in no repository is counted in a project named scratch.");
   const log = logPath();
-  if (existsSync2(log))
+  if (existsSync3(log))
     console.log(`  Errors have been logged to ${log}`);
   console.log("");
   return 0;
@@ -1591,156 +1883,6 @@ async function cloudStatus(config) {
 
 // src/agents/codex.ts
 import { posix, win32 } from "node:path";
-
-// src/transcript.ts
-var emptyTokens = () => ({
-  input: 0,
-  cacheRead: 0,
-  cacheWrite: 0,
-  output: 0
-});
-var n = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
-function parseTranscript(content, options = {}) {
-  const sinceMs = options.since ? options.since.getTime() : null;
-  let id = "";
-  let cwd = "";
-  let model = "";
-  const tokens = emptyTokens();
-  const edits = [];
-  const activity = [];
-  let firstSeen = null;
-  let lastSeen = null;
-  let carry = options.carry ?? null;
-  const seen = new Map;
-  if (carry)
-    seen.set(carry.id, carry);
-  for (const raw of content.split(`
-`)) {
-    const line = raw.trim();
-    if (!line)
-      continue;
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (entry.isSidechain === true && !options.subagent)
-      continue;
-    const ts = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) : Number.NaN;
-    if (Number.isNaN(ts))
-      continue;
-    if (typeof entry.sessionId === "string" && entry.sessionId)
-      id = entry.sessionId;
-    if (typeof entry.cwd === "string" && entry.cwd)
-      cwd = entry.cwd;
-    if (sinceMs !== null && ts <= sinceMs)
-      continue;
-    const message = entry.message;
-    const result = entry.toolUseResult;
-    if (!message && !result)
-      continue;
-    if (firstSeen === null || ts < firstSeen)
-      firstSeen = ts;
-    if (lastSeen === null || ts > lastSeen)
-      lastSeen = ts;
-    const at = new Date(ts).toISOString();
-    const paths = toolPaths(message);
-    activity.push(paths.length > 0 ? { at, cwd, paths } : { at, cwd });
-    if (message && typeof message.model === "string" && message.model && !message.model.startsWith("<")) {
-      model = message.model;
-    }
-    const usage = message?.usage ?? entry.usage ?? null;
-    if (usage) {
-      const next = {
-        input: n(usage.input_tokens),
-        cacheRead: n(usage.cache_read_input_tokens),
-        cacheWrite: n(usage.cache_creation_input_tokens),
-        output: n(usage.output_tokens)
-      };
-      const key = typeof message?.id === "string" && message.id ? message.id : "";
-      const before = key && seen.get(key) || emptyTokens();
-      tokens.input += next.input - before.input;
-      tokens.cacheRead += next.cacheRead - before.cacheRead;
-      tokens.cacheWrite += next.cacheWrite - before.cacheWrite;
-      tokens.output += next.output - before.output;
-      if (key)
-        seen.set(key, next);
-      carry = key ? { id: key, ...next } : null;
-    }
-    if (result && typeof result.filePath === "string" && result.filePath) {
-      const patch = Array.isArray(result.structuredPatch) ? result.structuredPatch : [];
-      let added = 0;
-      let removed = 0;
-      for (const hunk of patch) {
-        added += n(hunk.newLines);
-        removed += n(hunk.oldLines);
-      }
-      edits.push({
-        path: result.filePath,
-        timestamp: at,
-        lineChanges: added - removed,
-        linesAdded: added,
-        linesRemoved: removed,
-        cwd
-      });
-    }
-  }
-  if (!id)
-    return null;
-  return {
-    tool: "claude-code",
-    id,
-    cwd,
-    model,
-    tokens,
-    edits,
-    activity,
-    firstSeen: firstSeen === null ? null : new Date(firstSeen).toISOString(),
-    lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
-    carry
-  };
-}
-var MAX_PATHS = 8;
-var SHELL_PATH = /(?:^|[\s'"=:(])((?:\/|[A-Za-z]:[\\/])[^\s'"`;|&<>()$*?]+)/g;
-function toolPaths(message) {
-  const content = message?.content;
-  if (!Array.isArray(content))
-    return [];
-  const found = [];
-  const add = (v) => {
-    if (typeof v !== "string" || found.length >= MAX_PATHS)
-      return;
-    if (!(/^\/[^/]/.test(v) || /^[A-Za-z]:[\\/]/.test(v)))
-      return;
-    if (!found.includes(v))
-      found.push(v);
-  };
-  for (const part of content) {
-    if (!part || typeof part !== "object")
-      continue;
-    const { type, input } = part;
-    if (type !== "tool_use" || !input || typeof input !== "object")
-      continue;
-    const args = input;
-    add(args.file_path);
-    add(args.path);
-    add(args.notebook_path);
-    if (typeof args.command === "string") {
-      for (const m of args.command.matchAll(SHELL_PATH)) {
-        const path = m[1] ?? "";
-        if (!/[\\/]bin[\\/]/.test(path))
-          add(path);
-      }
-    }
-  }
-  return found;
-}
-function isEmpty(session) {
-  return session.edits.length === 0 && session.activity.length === 0 && session.tokens.input === 0 && session.tokens.output === 0 && session.tokens.cacheRead === 0 && session.tokens.cacheWrite === 0;
-}
-
-// src/agents/codex.ts
 var emptyCodexState = () => ({
   sessionId: "",
   cwd: "",
@@ -2096,70 +2238,6 @@ function parseGemini(content, options = {}) {
     state
   };
 }
-// src/repo.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, statSync as statSync4 } from "node:fs";
-import { basename as basename2, dirname as dirname2 } from "node:path";
-function git(cwd, args) {
-  try {
-    return execFileSync2("git", args, {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 3000
-    }).trim();
-  } catch {
-    return "";
-  }
-}
-function firstRemote(root) {
-  const name = git(root, ["remote"]).split(`
-`)[0]?.trim();
-  return name ? git(root, ["remote", "get-url", name]) : "";
-}
-function repoResolver() {
-  const cache = new Map;
-  const lookup = (dir) => {
-    const root = git(dir, ["rev-parse", "--show-toplevel"]);
-    if (!root)
-      return null;
-    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
-    const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename2(root);
-    if (!remote && !project)
-      return null;
-    const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    return {
-      remote,
-      project,
-      root,
-      branch: branch === "HEAD" ? "" : branch
-    };
-  };
-  return (dir) => {
-    let d = dir;
-    while (d && !existsSync3(d)) {
-      const up = dirname2(d);
-      if (up === d)
-        return null;
-      d = up;
-    }
-    if (!d)
-      return null;
-    try {
-      if (statSync4(d).isFile())
-        d = dirname2(d);
-    } catch {
-      return null;
-    }
-    const hit = cache.get(d);
-    if (hit !== undefined)
-      return hit;
-    const repo = lookup(d);
-    cache.set(d, repo);
-    return repo;
-  };
-}
-
 // src/commands/sync.ts
 async function sync(config, throttleSeconds) {
   const source = tokenSource(config);
@@ -2183,6 +2261,7 @@ async function sync(config, throttleSeconds) {
       tokenTag: tag,
       lastParsedAt: new Date().toISOString(),
       lastSyncAt: null,
+      backfilledAt: config.backfilledAt ?? (otherToken ? new Date().toISOString() : null),
       files: otherToken ? {} : config.files
     });
     return 0;
@@ -2301,6 +2380,8 @@ async function main() {
   }
   if (args[0] === "status")
     return status(config);
+  if (args[0] === "backfill")
+    return backfill(config);
   if (args[0] === "session-check")
     return sessionCheck(config);
   if (args[0] === "--version") {

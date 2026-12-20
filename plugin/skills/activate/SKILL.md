@@ -48,5 +48,23 @@ Show its output. Tracking starts with the next session. If they say no,
 tell them nothing is tracked until they run `/inlinr:activate` again and
 accept.
 
+## Then the last 30 days
+
+Only after the hooks were added, and only once. Tell the user, in these
+words or close:
+
+> inlinr can also send your Claude Code work of the last 30 days, read from
+> the transcripts already on this machine, so your dashboard is not empty
+> until your next session. The same things as above are sent, nothing more.
+
+Ask whether to send it, and only on a yes run:
+
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/dist/index.js" backfill
+```
+
+Show its output. If they say no, say nothing more about it: the command can
+run only once, and never after a pause or a sign-out.
+
 Do not modify the commands otherwise, do not guess a different path, and do not offer to
 install anything else — there is nothing else to install.
