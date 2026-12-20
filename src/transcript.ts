@@ -55,6 +55,14 @@ export type FileEdit = {
 export type Activity = {
   at: string;
   cwd: string;
+  /**
+   * Absolute paths the line's tool calls name (a file read, a folder
+   * searched, a path in a shell command). A session whose folder holds
+   * several repositories (a Claude project's thread starts in
+   * `/home/user`) shows by them which one it works in without changing
+   * folder.
+   */
+  paths?: string[];
 };
 
 /**
@@ -193,7 +201,8 @@ export function parseTranscript(
     if (firstSeen === null || ts < firstSeen) firstSeen = ts;
     if (lastSeen === null || ts > lastSeen) lastSeen = ts;
     const at = new Date(ts).toISOString();
-    activity.push({ at, cwd });
+    const paths = toolPaths(message);
+    activity.push(paths.length > 0 ? { at, cwd, paths } : { at, cwd });
 
     // Claude Code writes `<synthetic>` for messages it makes up itself (an
     // API error, an interrupted turn): no model wrote them, so the last real
@@ -265,6 +274,48 @@ export function parseTranscript(
     lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
     carry,
   };
+}
+
+/** At most this many paths per line: a `find` can name hundreds. */
+const MAX_PATHS = 8;
+
+/** An absolute path in a shell command, Unix or Windows. */
+const SHELL_PATH = /(?:^|[\s'"=:(])((?:\/|[A-Za-z]:[\\/])[^\s'"`;|&<>()$*?]+)/g;
+
+/**
+ * The absolute paths an assistant line's tool calls name: the path
+ * arguments of Read, Grep, Glob, Edit and the like, and the paths in a
+ * shell command. Only paths, never what the command does: they are
+ * resolved to a repository on this machine and go no further.
+ */
+export function toolPaths(message: unknown): string[] {
+  const content = (message as { content?: unknown } | undefined)?.content;
+  if (!Array.isArray(content)) return [];
+  const found: string[] = [];
+  const add = (v: unknown) => {
+    if (typeof v !== "string" || found.length >= MAX_PATHS) return;
+    // `//host/x` is what a URL leaves (`https://host/x`), not a path.
+    if (!(/^\/[^/]/.test(v) || /^[A-Za-z]:[\\/]/.test(v))) return;
+    if (!found.includes(v)) found.push(v);
+  };
+  for (const part of content) {
+    if (!part || typeof part !== "object") continue;
+    const { type, input } = part as { type?: unknown; input?: unknown };
+    if (type !== "tool_use" || !input || typeof input !== "object") continue;
+    const args = input as Record<string, unknown>;
+    add(args.file_path);
+    add(args.path);
+    add(args.notebook_path);
+    if (typeof args.command === "string") {
+      // A program run by its path (`~/flutter/bin/flutter`) is a tool,
+      // not the session's work.
+      for (const m of args.command.matchAll(SHELL_PATH)) {
+        const path = m[1] ?? "";
+        if (!/[\\/]bin[\\/]/.test(path)) add(path);
+      }
+    }
+  }
+  return found;
 }
 
 /** Nothing new since the watermark. */

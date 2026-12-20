@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { Repo, ResolveRepo } from "./api";
 import { isTemporaryRoot, SCRATCH_PROJECT } from "./temporary";
@@ -69,6 +69,12 @@ export function repoResolver(): ResolveRepo {
       d = up;
     }
     if (!d) return null;
+    // A file names its folder's repository: git runs in a folder.
+    try {
+      if (statSync(d).isFile()) d = dirname(d);
+    } catch {
+      return null;
+    }
     const hit = cache.get(d);
     if (hit !== undefined) return hit;
     const repo = lookup(d);
