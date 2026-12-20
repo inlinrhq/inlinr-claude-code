@@ -310,7 +310,8 @@ export function toolPaths(message: unknown): string[] {
       // A program run by its path (`~/flutter/bin/flutter`) is a tool,
       // not the session's work.
       for (const m of args.command.matchAll(SHELL_PATH)) {
-        if (!/[\\/]bin[\\/]/.test(m[1])) add(m[1]);
+        const path = m[1] ?? "";
+        if (!/[\\/]bin[\\/]/.test(path)) add(path);
       }
     }
   }
