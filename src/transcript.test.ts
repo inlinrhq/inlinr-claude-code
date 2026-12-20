@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isEmpty, parseTranscript } from "./transcript";
+import { isEmpty, parseTranscript, toolPaths } from "./transcript";
 
 const line = (o: Record<string, unknown>) => JSON.stringify(o);
 
@@ -153,6 +153,38 @@ describe("parseTranscript", () => {
     ]);
   });
 
+  test("keeps the paths a line's tool calls name", () => {
+    const content = line({
+      timestamp: "2026-08-01T10:00:00Z",
+      sessionId: "s1",
+      cwd: "/home/user",
+      type: "assistant",
+      message: {
+        role: "assistant",
+        content: [
+          { type: "text", text: "Reading /etc/passwd is not a tool call" },
+          {
+            type: "tool_use",
+            name: "Read",
+            input: { file_path: "/home/user/web/src/a.ts" },
+          },
+          {
+            type: "tool_use",
+            name: "Grep",
+            input: { pattern: "x", path: "relative/dir" },
+          },
+        ],
+      },
+    });
+    expect(parseTranscript(content)?.activity).toEqual([
+      {
+        at: "2026-08-01T10:00:00.000Z",
+        cwd: "/home/user",
+        paths: ["/home/user/web/src/a.ts"],
+      },
+    ]);
+  });
+
   test("does not add a message twice when a sync lands mid-stream", () => {
     // The first read saw m1 at 25 tokens; the second sees it finish at 40.
     // Only the difference is new.
@@ -283,5 +315,35 @@ describe("isEmpty", () => {
       usageLine("m1", "2026-08-01T10:00:00Z", { output_tokens: 10 }),
     );
     expect(s && isEmpty(s)).toBe(false);
+  });
+});
+
+describe("toolPaths", () => {
+  const use = (input: Record<string, unknown>) => ({
+    content: [{ type: "tool_use", name: "Bash", input }],
+  });
+
+  test("reads absolute paths in a shell command, not its words", () => {
+    expect(
+      toolPaths(
+        use({
+          command:
+            "cd /home/user/web && grep -rn foo src | head; cat '/home/user/cli/go.mod' >/dev/null 2>&1",
+        }),
+      ),
+    ).toEqual(["/home/user/web", "/home/user/cli/go.mod"]);
+  });
+
+  test("reads a Windows path, and nothing from a message without tools", () => {
+    expect(toolPaths(use({ file_path: "D:\\code\\api\\a.ts" }))).toEqual([
+      "D:\\code\\api\\a.ts",
+    ]);
+    expect(toolPaths({ content: "plain text" })).toEqual([]);
+    expect(toolPaths(undefined)).toEqual([]);
+  });
+
+  test("keeps at most eight", () => {
+    const command = Array.from({ length: 20 }, (_, i) => `/f/${i}`).join(" ");
+    expect(toolPaths(use({ command }))).toHaveLength(8);
   });
 });

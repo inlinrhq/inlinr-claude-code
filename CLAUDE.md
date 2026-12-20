@@ -148,6 +148,14 @@ cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks c
   sent as `project`, its folder's name (needs inlinr-web with `project`).
   `origin` first, else the first remote: the same rule as the CLI and the
   extension.
+- Activity in a folder that is no repository (a Claude project's thread
+  stands in `/home/user`, the parent of every repository it has) goes to
+  the repository its tool calls name: `file_path`, `path`, the absolute
+  paths of a shell command (`toolPaths`, eight at most a line, resolved on
+  the machine, never sent), else the repository named or stood in nearest
+  in time, before the session's earlier one or `scratch`.
+- The first sync after activation is not throttled (`lastSyncAt` null):
+  a thread shows as tracked from its first tool call.
 - In a cloud session no command signs in. `status` shows both ways (the
   setup line: a token and hooks running `~/.inlinr/claude-code.js`,
   `hasSetupLineHooks`; the connector: `companionInstalled`) and which one

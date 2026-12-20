@@ -24,7 +24,8 @@ const edit = (
   cwd,
 });
 
-const act = (at: string, cwd = "/repo") => ({ at, cwd });
+const act = (at: string, cwd = "/repo", paths?: string[]) =>
+  paths ? { at, cwd, paths } : { at, cwd };
 
 /**
  * `/repo` and `/other` are repositories; `/work`, their parent, is not;
@@ -372,6 +373,63 @@ describe("toHeartbeats", () => {
     expect(beats.find((b) => b.type === "app")?.project_git_remote).toBe(
       "git@github.com:a/repo.git",
     );
+  });
+
+  test("in a project's thread, activity goes to the repository its tools name", () => {
+    // A Claude project's thread stands in /home/user, the parent of every
+    // repository, and reads them by full path without changing folder.
+    const s = session({
+      cwd: "/home/user",
+      activity: [
+        act("2026-08-01T10:00:00Z", "/home/user", ["/other/src/a.ts"]),
+        act("2026-08-01T10:00:30Z", "/home/user"),
+        act("2026-08-01T10:05:00Z", "/home/user", ["/repo/b.ts"]),
+      ],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(beats.map((b) => b.project_git_remote)).toEqual([
+      "git@github.com:a/other.git",
+      "git@github.com:a/repo.git",
+    ]);
+    expect(beats.some((b) => b.project === "scratch")).toBe(false);
+  });
+
+  test("a line that names no repository goes to the one named nearest in time", () => {
+    const s = session({
+      cwd: "/home/user",
+      activity: [
+        act("2026-08-01T10:00:00Z", "/home/user"),
+        act("2026-08-01T10:03:00Z", "/home/user", ["/tmp/out.log", "/repo"]),
+      ],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(beats).toHaveLength(2);
+    for (const b of beats) {
+      expect(b.project_git_remote).toBe("git@github.com:a/repo.git");
+    }
+  });
+
+  test("a folder the session stood in counts as much as a path it named", () => {
+    const s = session({
+      cwd: "/home/user",
+      activity: [
+        act("2026-08-01T10:00:00Z", "/other"),
+        act("2026-08-01T10:02:00Z", "/home/user"),
+      ],
+    });
+    const beats = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    for (const b of beats) {
+      expect(b.project_git_remote).toBe("git@github.com:a/other.git");
+    }
+  });
+
+  test("a temporary copy named alone says nothing: scratch", () => {
+    const s = session({
+      cwd: "/home/user",
+      activity: [act("2026-08-01T10:00:00Z", "/home/user", ["/tmp/kw-2202/a"])],
+    });
+    const [b] = toHeartbeats(s, resolve, "0.1.0", {}, scratch);
+    expect(b?.project).toBe("scratch");
   });
 });
 

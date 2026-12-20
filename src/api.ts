@@ -1,6 +1,7 @@
 import { dirname } from "node:path";
 import { cloudAccountHeader } from "./commands/cloud";
 import { type Latest, readLatest } from "./latest";
+import { SCRATCH_PROJECT as SCRATCH } from "./temporary";
 import type { AiTool, Session } from "./transcript";
 
 /**
@@ -271,6 +272,10 @@ export function toHeartbeats(
         session.edits
           .map((e) => real(resolve(dirname(e.path))))
           .find((r) => r != null) ??
+        session.activity
+          .flatMap((a) => a.paths ?? [])
+          .map((p) => real(resolve(p)))
+          .find((r) => r != null) ??
         null;
     return seen;
   };
@@ -312,21 +317,44 @@ export function toHeartbeats(
     ai_line_changes: edit.lineChanges,
   }));
 
+  // The repository a line's tool calls name (a file read, a folder
+  // searched, a path in a command), when the session stands in no
+  // repository: a Claude project's thread starts in `/home/user`, the
+  // parent of every repository of the project, and often reads them by
+  // their full path without changing folder. A temporary folder with no
+  // repository to go to says nothing of where the session works.
+  const touched = (a: { paths?: string[] }): Repo | null => {
+    for (const p of a.paths ?? []) {
+      const r = attach(resolve(p));
+      if (r && (r.remote || r.project !== SCRATCH)) return r;
+    }
+    return null;
+  };
+
   // Activity in a directory with no repository — the parent folder of
-  // several — goes to the repository the session was editing nearest in
-  // time. Without any edit to go by, there is nothing to attribute it to,
+  // several — goes to the repository the session edited or named nearest
+  // in time. Without any to go by, there is nothing to attribute it to,
   // except in a cloud session: the session's repository from an earlier
   // read, else `outside`.
-  const nearestEdit = (at: number): Repo | null => {
+  const marks: { at: number; repo: Repo }[] = [];
+  for (const { edit, repo } of edits) {
+    // A stray file in no repository says nothing of where the session is.
+    if (repo !== outside) marks.push({ at: Date.parse(edit.timestamp), repo });
+  }
+  for (const a of session.activity) {
+    const here = attach(a.cwd ? resolve(a.cwd) : null);
+    const repo =
+      here && (here.remote || here.project !== SCRATCH) ? here : touched(a);
+    if (repo) marks.push({ at: Date.parse(a.at), repo });
+  }
+  const nearest = (at: number): Repo | null => {
     let best: Repo | null = null;
     let bestGap = Number.POSITIVE_INFINITY;
-    for (const { edit, repo } of edits) {
-      // A stray file in no repository says nothing of where the session is.
-      if (repo === outside) continue;
-      const gap = Math.abs(Date.parse(edit.timestamp) - at);
+    for (const m of marks) {
+      const gap = Math.abs(m.at - at);
       if (gap < bestGap) {
         bestGap = gap;
-        best = repo;
+        best = m.repo;
       }
     }
     return best;
@@ -338,7 +366,8 @@ export function toHeartbeats(
     if (Number.isNaN(at)) continue;
     const repo =
       attach(a.cwd ? resolve(a.cwd) : null) ??
-      nearestEdit(at) ??
+      touched(a) ??
+      nearest(at) ??
       (outside ? (homeRepo() ?? outside) : null);
     if (!repo) continue;
     // By project: an attached copy shares its repository's minute.

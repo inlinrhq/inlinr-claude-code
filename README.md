@@ -224,7 +224,9 @@ would leave one device per session. So, from 0.11.0:
   each way is turned off.
 - A session that works in no repository (a project's thread with none) is
   counted in a project named `scratch`, by this plugin as by the connector
-  instead of nowhere.
+  instead of nowhere. A thread that reads or runs commands in one of its
+  repositories without changing folder counts in that repository (0.11.1).
+- A new session is tracked from its first tool call, not two minutes in.
 
 `INLINR_TOKEN` still works on any machine nobody activates by hand, such as a
 CI runner: it is used only when the machine has no token of its own. The older
@@ -373,6 +375,12 @@ writes on your machine — and from Codex's and Gemini CLI's session files:
 | Model name, session id | Assistant responses |
 | Repository remote and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository, on a machine |
 | When the session was active, to the minute | |
+
+A session that stands in a folder holding several repositories (a Claude
+project's thread starts in `/home/user`) is counted in the repository its
+tools work on: a file it reads, a folder it searches, a path in a command.
+Those paths are only looked up on your machine to find the repository;
+they are not sent.
 
 Work that cannot be tied to any git repository is skipped on a machine:
 there is no project to attribute it to, and such a folder is often the

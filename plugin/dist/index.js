@@ -749,6 +749,23 @@ function claudeDir(env = process.env) {
   return env.CLAUDE_CONFIG_DIR?.trim() || join4(homedir3(), ".claude");
 }
 
+// src/temporary.ts
+import { tmpdir } from "node:os";
+var SCRATCH_PROJECT = "scratch";
+function isTemporaryRoot(root, temp = tmpdir()) {
+  const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+  const path = norm(root);
+  const system = norm(temp);
+  if (system && (path === system || path.startsWith(`${system}/`))) {
+    return true;
+  }
+  if (/^(\/private)?\/(tmp|var\/tmp|var\/folders)(\/|$)/.test(path) || /^[a-z]:\/(windows\/)?te?mp(\/|$)/.test(path)) {
+    return true;
+  }
+  const parts = path.split("/");
+  return parts.some((s, i) => s === "scratchpad" || s === ".cache" || s === ".claude" && parts[i + 1] === "worktrees" || s === "appdata" && parts[i + 1] === "local" && parts[i + 2] === "temp");
+}
+
 // src/api.ts
 async function startDeviceFlow(apiUrl, hostname, platform, editor = "claude-code") {
   const res = await fetch(`${apiUrl}/api/auth/device`, {
@@ -829,7 +846,7 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
   let seen;
   const seenHere = () => {
     if (seen === undefined)
-      seen = real(session.cwd ? resolve(session.cwd) : null) ?? session.activity.map((a) => real(a.cwd ? resolve(a.cwd) : null)).find((r) => r != null) ?? session.edits.map((e) => real(resolve(dirname(e.path)))).find((r) => r != null) ?? null;
+      seen = real(session.cwd ? resolve(session.cwd) : null) ?? session.activity.map((a) => real(a.cwd ? resolve(a.cwd) : null)).find((r) => r != null) ?? session.edits.map((e) => real(resolve(dirname(e.path)))).find((r) => r != null) ?? session.activity.flatMap((a) => a.paths ?? []).map((p) => real(resolve(p))).find((r) => r != null) ?? null;
     return seen;
   };
   let home;
@@ -863,16 +880,33 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
     ai_lines_deleted: edit.linesRemoved,
     ai_line_changes: edit.lineChanges
   }));
-  const nearestEdit = (at) => {
+  const touched = (a) => {
+    for (const p of a.paths ?? []) {
+      const r = attach(resolve(p));
+      if (r && (r.remote || r.project !== SCRATCH_PROJECT))
+        return r;
+    }
+    return null;
+  };
+  const marks = [];
+  for (const { edit, repo } of edits) {
+    if (repo !== outside)
+      marks.push({ at: Date.parse(edit.timestamp), repo });
+  }
+  for (const a of session.activity) {
+    const here = attach(a.cwd ? resolve(a.cwd) : null);
+    const repo = here && (here.remote || here.project !== SCRATCH_PROJECT) ? here : touched(a);
+    if (repo)
+      marks.push({ at: Date.parse(a.at), repo });
+  }
+  const nearest = (at) => {
     let best = null;
     let bestGap = Number.POSITIVE_INFINITY;
-    for (const { edit, repo } of edits) {
-      if (repo === outside)
-        continue;
-      const gap = Math.abs(Date.parse(edit.timestamp) - at);
+    for (const m of marks) {
+      const gap = Math.abs(m.at - at);
       if (gap < bestGap) {
         bestGap = gap;
-        best = repo;
+        best = m.repo;
       }
     }
     return best;
@@ -882,7 +916,7 @@ function toHeartbeats(session, resolve, pluginVersion, memory = {}, outside = nu
     const at = Date.parse(a.at);
     if (Number.isNaN(at))
       continue;
-    const repo = attach(a.cwd ? resolve(a.cwd) : null) ?? nearestEdit(at) ?? (outside ? homeRepo() ?? outside : null);
+    const repo = attach(a.cwd ? resolve(a.cwd) : null) ?? touched(a) ?? nearest(at) ?? (outside ? homeRepo() ?? outside : null);
     if (!repo)
       continue;
     const key = `${repo.remote}|${repo.project}|${Math.floor(at / ACTIVITY_WINDOW_MS)}`;
@@ -1209,7 +1243,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.11.0";
+var VERSION = "0.11.1";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
@@ -1594,7 +1628,8 @@ function parseTranscript(content, options = {}) {
     if (lastSeen === null || ts > lastSeen)
       lastSeen = ts;
     const at = new Date(ts).toISOString();
-    activity.push({ at, cwd });
+    const paths = toolPaths(message);
+    activity.push(paths.length > 0 ? { at, cwd, paths } : { at, cwd });
     if (message && typeof message.model === "string" && message.model && !message.model.startsWith("<")) {
       model = message.model;
     }
@@ -1648,6 +1683,38 @@ function parseTranscript(content, options = {}) {
     lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
     carry
   };
+}
+var MAX_PATHS = 8;
+var SHELL_PATH = /(?:^|[\s'"=:(])((?:\/|[A-Za-z]:[\\/])[^\s'"`;|&<>()$*?]+)/g;
+function toolPaths(message) {
+  const content = message?.content;
+  if (!Array.isArray(content))
+    return [];
+  const found = [];
+  const add = (v) => {
+    if (typeof v !== "string" || found.length >= MAX_PATHS)
+      return;
+    if (!(v.startsWith("/") || /^[A-Za-z]:[\\/]/.test(v)))
+      return;
+    if (!found.includes(v))
+      found.push(v);
+  };
+  for (const part of content) {
+    if (!part || typeof part !== "object")
+      continue;
+    const { type, input } = part;
+    if (type !== "tool_use" || !input || typeof input !== "object")
+      continue;
+    const args = input;
+    add(args.file_path);
+    add(args.path);
+    add(args.notebook_path);
+    if (typeof args.command === "string") {
+      for (const m of args.command.matchAll(SHELL_PATH))
+        add(m[1]);
+    }
+  }
+  return found;
 }
 function isEmpty(session) {
   return session.edits.length === 0 && session.activity.length === 0 && session.tokens.input === 0 && session.tokens.output === 0 && session.tokens.cacheRead === 0 && session.tokens.cacheWrite === 0;
@@ -2011,27 +2078,8 @@ function parseGemini(content, options = {}) {
 }
 // src/repo.ts
 import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3 } from "node:fs";
+import { existsSync as existsSync3, statSync as statSync4 } from "node:fs";
 import { basename as basename2, dirname as dirname2 } from "node:path";
-
-// src/temporary.ts
-import { tmpdir } from "node:os";
-var SCRATCH_PROJECT = "scratch";
-function isTemporaryRoot(root, temp = tmpdir()) {
-  const norm = (p) => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-  const path = norm(root);
-  const system = norm(temp);
-  if (system && (path === system || path.startsWith(`${system}/`))) {
-    return true;
-  }
-  if (/^(\/private)?\/(tmp|var\/tmp|var\/folders)(\/|$)/.test(path) || /^[a-z]:\/(windows\/)?te?mp(\/|$)/.test(path)) {
-    return true;
-  }
-  const parts = path.split("/");
-  return parts.some((s, i) => s === "scratchpad" || s === ".cache" || s === ".claude" && parts[i + 1] === "worktrees" || s === "appdata" && parts[i + 1] === "local" && parts[i + 2] === "temp");
-}
-
-// src/repo.ts
 function git(cwd, args) {
   try {
     return execFileSync2("git", args, {
@@ -2077,6 +2125,12 @@ function repoResolver() {
     }
     if (!d)
       return null;
+    try {
+      if (statSync4(d).isFile())
+        d = dirname2(d);
+    } catch {
+      return null;
+    }
     const hit = cache.get(d);
     if (hit !== undefined)
       return hit;
@@ -2108,7 +2162,7 @@ async function sync(config, throttleSeconds) {
       ...config,
       tokenTag: tag,
       lastParsedAt: new Date().toISOString(),
-      lastSyncAt: new Date().toISOString(),
+      lastSyncAt: null,
       files: otherToken ? {} : config.files
     });
     return 0;
