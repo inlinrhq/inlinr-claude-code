@@ -28,17 +28,22 @@ export function logFailure(err: unknown): void {
 
 /**
  * A failed sync is also sent to inlinr (see report.ts): the log tells the
- * user, this tells us. The commands someone types report nothing, they see
- * the error themselves.
+ * user, this tells us. Of the commands someone types, only `activate`
+ * reports: a sign-in that breaks leaves the person with nothing tracked,
+ * and they tend to give up rather than write in. The others show their
+ * error and report nothing.
  */
-export async function reportFailure(err: unknown): Promise<void> {
+export async function reportFailure(
+  err: unknown,
+  context: "sync" | "activate" = "sync",
+): Promise<void> {
   let configToml: string | null = null;
   try {
     configToml = readFileSync(join(configDir(), "config.toml"), "utf8");
   } catch {
     // No CLI config: reports stay on.
   }
-  await reportError("sync", err, {
+  await reportError(context, err, {
     apiUrl: load().apiUrl,
     version: VERSION,
     enabled: reportsEnabled(process.env, configToml),

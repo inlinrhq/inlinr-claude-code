@@ -15,6 +15,7 @@ import {
   saveMachineToken,
   tokenTag,
 } from "../config";
+import { reportFailure } from "../failure";
 import type { AiTool } from "../transcript";
 import { cloudSteps } from "./cloud";
 
@@ -175,8 +176,19 @@ export async function activate(
       );
       return 0;
     }
+    if (result.status === "expired") break;
     if (result.status === "denied") {
-      console.error(`  Activation failed: ${result.error}`);
+      console.error(
+        result.error === "invalid_grant"
+          ? "  This code was already used or is unknown. Run activation again."
+          : `  Activation failed: ${result.error}`,
+      );
+      // A refusal the server should never give a waiting code: ours to fix,
+      // and the person, who sees only this line, may simply give up.
+      await reportFailure(
+        new Error(`device token refused: ${result.error}`),
+        "activate",
+      );
       return 1;
     }
   }

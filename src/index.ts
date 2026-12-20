@@ -117,6 +117,7 @@ main()
       process.argv[2] === "setup"
     ) {
       console.error(`  ${(err as Error).message}`);
+      if (process.argv[2] === "activate") await reportFailure(err, "activate");
       process.exit(1);
     }
     if (!INTERACTIVE.has(process.argv[2] ?? "")) await reportFailure(err);

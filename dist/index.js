@@ -789,22 +789,38 @@ async function startDeviceFlow(apiUrl, hostname, platform, editor = "claude-code
       platform
     })
   });
-  if (!res.ok)
-    throw new Error(`could not start activation (HTTP ${res.status})`);
+  if (!res.ok) {
+    const err = new Error(`could not start activation (HTTP ${res.status})`);
+    if (passing(res.status))
+      Object.assign(err, { status: res.status });
+    throw err;
+  }
   return await res.json();
 }
+var passing = (status) => status === 429 || status >= 500;
+var POLL_TIMEOUT_MS = 1e4;
 async function pollDeviceToken(apiUrl, deviceCode) {
-  const res = await fetch(`${apiUrl}/api/auth/device/token`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ device_code: deviceCode })
-  });
+  let res;
+  try {
+    res = await fetch(`${apiUrl}/api/auth/device/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device_code: deviceCode }),
+      signal: AbortSignal.timeout(POLL_TIMEOUT_MS)
+    });
+  } catch {
+    return { status: "pending" };
+  }
   const body = await res.json().catch(() => ({}));
   if (res.ok && typeof body.access_token === "string") {
     return { status: "ok", token: body.access_token };
   }
   if (body.error === "authorization_pending")
     return { status: "pending" };
+  if (passing(res.status))
+    return { status: "pending" };
+  if (body.error === "expired_token")
+    return { status: "expired" };
   return {
     status: "denied",
     error: typeof body.error === "string" ? body.error : `HTTP ${res.status}`
@@ -1047,6 +1063,121 @@ async function checkToken(apiUrl, token) {
   }
 }
 
+// src/failure.ts
+import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6 } from "node:fs";
+import { join as join6 } from "node:path";
+
+// src/report.ts
+import { mkdirSync as mkdirSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync3 } from "node:fs";
+import { homedir as homedir4 } from "node:os";
+import { join as join5 } from "node:path";
+var RESEND_AFTER_MS = 24 * 60 * 60 * 1000;
+var FORGET_AFTER_MS = 7 * RESEND_AFTER_MS;
+var TIMEOUT_MS = 3000;
+function reportsEnabled(env, configToml) {
+  const off = (v) => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
+  if (env.INLINR_ERROR_REPORTS === "0")
+    return false;
+  if (off(env.DISABLE_ERROR_REPORTING) || off(env.DISABLE_TELEMETRY) || off(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC)) {
+    return false;
+  }
+  return !(configToml && /^\s*error_reports\s*=\s*false\b/m.test(configToml));
+}
+function isServersOrNetworks(err) {
+  if (!(err instanceof Error))
+    return false;
+  if (typeof err.status === "number")
+    return true;
+  if (err.name === "AbortError" || err.name === "TimeoutError")
+    return true;
+  if (err instanceof TypeError && err.message === "fetch failed")
+    return true;
+  const code = err.code;
+  return typeof code === "string" && /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_)/.test(code);
+}
+function scrubHome(text, home = homedir4()) {
+  if (home.length < 3)
+    return text;
+  return text.split(home).join("~").split(home.replace(/\\/g, "/")).join("~");
+}
+function signature(context, message) {
+  return `${context}
+${message.replace(/\d{4,}/g, "#")}`;
+}
+function readSent(path) {
+  try {
+    const raw = JSON.parse(readFileSync5(path, "utf8"));
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+async function reportError(context, err, opts) {
+  try {
+    if (!opts.enabled || isServersOrNetworks(err))
+      return;
+    const error = err instanceof Error ? err : new Error(String(err));
+    const message = scrubHome(error.message);
+    const key = signature(context, message);
+    const t = (opts.now ?? Date.now)();
+    const sent = readSent(opts.statePath);
+    const last = sent[key];
+    if (last !== undefined && t - last < RESEND_AFTER_MS)
+      return;
+    sent[key] = t;
+    for (const [k, at] of Object.entries(sent)) {
+      if (t - at > FORGET_AFTER_MS)
+        delete sent[k];
+    }
+    try {
+      mkdirSync3(join5(opts.statePath, ".."), { recursive: true });
+      writeFileSync3(opts.statePath, JSON.stringify(sent), { mode: 384 });
+    } catch {}
+    const body = JSON.stringify({
+      source: "claude-code",
+      version: `claude-code-inlinr/${opts.version}`,
+      platform: `${process.platform}-${process.arch}`,
+      editor: "claude-code",
+      context,
+      message,
+      stack: error.stack ? scrubHome(error.stack) : null
+    });
+    const send = opts.send ?? ((url, b) => fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: b,
+      signal: AbortSignal.timeout(TIMEOUT_MS)
+    }));
+    await send(`${opts.apiUrl}/api/v1/plugin-errors`, body);
+  } catch {}
+}
+
+// src/version.ts
+var VERSION = "0.12.0";
+
+// src/failure.ts
+var logPath = () => join6(configDir(), "claude-code.log");
+function logFailure(err) {
+  try {
+    const line = `${new Date().toISOString()} ${err?.message ?? String(err)}
+`;
+    mkdirSync4(configDir(), { recursive: true });
+    appendFileSync(logPath(), line, "utf8");
+  } catch {}
+}
+async function reportFailure(err, context = "sync") {
+  let configToml = null;
+  try {
+    configToml = readFileSync6(join6(configDir(), "config.toml"), "utf8");
+  } catch {}
+  await reportError(context, err, {
+    apiUrl: load().apiUrl,
+    version: VERSION,
+    enabled: reportsEnabled(process.env, configToml),
+    statePath: join6(configDir(), "error-reports-claude-code.json")
+  });
+}
+
 // src/commands/activate.ts
 function openBrowser(url) {
   const [cmd, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
@@ -1127,8 +1258,11 @@ async function activate(config, {
       console.log("  The inlinr VS Code extension and CLI on this machine use this connection too.");
       return 0;
     }
+    if (result.status === "expired")
+      break;
     if (result.status === "denied") {
-      console.error(`  Activation failed: ${result.error}`);
+      console.error(result.error === "invalid_grant" ? "  This code was already used or is unknown. Run activation again." : `  Activation failed: ${result.error}`);
+      await reportFailure(new Error(`device token refused: ${result.error}`), "activate");
       return 1;
     }
   }
@@ -1208,11 +1342,11 @@ import {
   readSync,
   statSync as statSync4
 } from "node:fs";
-import { homedir as homedir4 } from "node:os";
-import { join as join5 } from "node:path";
+import { homedir as homedir5 } from "node:os";
+import { join as join7 } from "node:path";
 function claudeProjectsDir() {
   const override = process.env.CLAUDE_CONFIG_DIR?.trim();
-  return join5(override || join5(homedir4(), ".claude"), "projects");
+  return join7(override || join7(homedir5(), ".claude"), "projects");
 }
 function transcripts() {
   const root = claudeProjectsDir();
@@ -1225,7 +1359,7 @@ function transcripts() {
       return;
     }
     for (const e of entries) {
-      const full = join5(dir, e.name);
+      const full = join7(dir, e.name);
       if (e.isDirectory()) {
         if (e.name === "tool-results")
           continue;
@@ -1431,9 +1565,6 @@ function toolPaths(message) {
 function isEmpty(session) {
   return session.edits.length === 0 && session.activity.length === 0 && session.tokens.input === 0 && session.tokens.output === 0 && session.tokens.cacheRead === 0 && session.tokens.cacheWrite === 0;
 }
-
-// src/version.ts
-var VERSION = "0.12.0";
 
 // src/commands/backfill.ts
 var DAY_MS = 86400000;
@@ -1641,118 +1772,6 @@ async function deactivate(config, mode) {
 
 // src/commands/session-check.ts
 import { readFileSync as readFileSync7 } from "node:fs";
-
-// src/failure.ts
-import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6 } from "node:fs";
-import { join as join7 } from "node:path";
-
-// src/report.ts
-import { mkdirSync as mkdirSync3, readFileSync as readFileSync5, writeFileSync as writeFileSync3 } from "node:fs";
-import { homedir as homedir5 } from "node:os";
-import { join as join6 } from "node:path";
-var RESEND_AFTER_MS = 24 * 60 * 60 * 1000;
-var FORGET_AFTER_MS = 7 * RESEND_AFTER_MS;
-var TIMEOUT_MS = 3000;
-function reportsEnabled(env, configToml) {
-  const off = (v) => v !== undefined && v !== "" && v !== "0" && v.toLowerCase() !== "false";
-  if (env.INLINR_ERROR_REPORTS === "0")
-    return false;
-  if (off(env.DISABLE_ERROR_REPORTING) || off(env.DISABLE_TELEMETRY) || off(env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC)) {
-    return false;
-  }
-  return !(configToml && /^\s*error_reports\s*=\s*false\b/m.test(configToml));
-}
-function isServersOrNetworks(err) {
-  if (!(err instanceof Error))
-    return false;
-  if (typeof err.status === "number")
-    return true;
-  if (err.name === "AbortError" || err.name === "TimeoutError")
-    return true;
-  if (err instanceof TypeError && err.message === "fetch failed")
-    return true;
-  const code = err.code;
-  return typeof code === "string" && /^(ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|UND_ERR_)/.test(code);
-}
-function scrubHome(text, home = homedir5()) {
-  if (home.length < 3)
-    return text;
-  return text.split(home).join("~").split(home.replace(/\\/g, "/")).join("~");
-}
-function signature(context, message) {
-  return `${context}
-${message.replace(/\d{4,}/g, "#")}`;
-}
-function readSent(path) {
-  try {
-    const raw = JSON.parse(readFileSync5(path, "utf8"));
-    return raw && typeof raw === "object" ? raw : {};
-  } catch {
-    return {};
-  }
-}
-async function reportError(context, err, opts) {
-  try {
-    if (!opts.enabled || isServersOrNetworks(err))
-      return;
-    const error = err instanceof Error ? err : new Error(String(err));
-    const message = scrubHome(error.message);
-    const key = signature(context, message);
-    const t = (opts.now ?? Date.now)();
-    const sent = readSent(opts.statePath);
-    const last = sent[key];
-    if (last !== undefined && t - last < RESEND_AFTER_MS)
-      return;
-    sent[key] = t;
-    for (const [k, at] of Object.entries(sent)) {
-      if (t - at > FORGET_AFTER_MS)
-        delete sent[k];
-    }
-    try {
-      mkdirSync3(join6(opts.statePath, ".."), { recursive: true });
-      writeFileSync3(opts.statePath, JSON.stringify(sent), { mode: 384 });
-    } catch {}
-    const body = JSON.stringify({
-      source: "claude-code",
-      version: `claude-code-inlinr/${opts.version}`,
-      platform: `${process.platform}-${process.arch}`,
-      editor: "claude-code",
-      context,
-      message,
-      stack: error.stack ? scrubHome(error.stack) : null
-    });
-    const send = opts.send ?? ((url, b) => fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: b,
-      signal: AbortSignal.timeout(TIMEOUT_MS)
-    }));
-    await send(`${opts.apiUrl}/api/v1/plugin-errors`, body);
-  } catch {}
-}
-
-// src/failure.ts
-var logPath = () => join7(configDir(), "claude-code.log");
-function logFailure(err) {
-  try {
-    const line = `${new Date().toISOString()} ${err?.message ?? String(err)}
-`;
-    mkdirSync4(configDir(), { recursive: true });
-    appendFileSync(logPath(), line, "utf8");
-  } catch {}
-}
-async function reportFailure(err) {
-  let configToml = null;
-  try {
-    configToml = readFileSync6(join7(configDir(), "config.toml"), "utf8");
-  } catch {}
-  await reportError("sync", err, {
-    apiUrl: load().apiUrl,
-    version: VERSION,
-    enabled: reportsEnabled(process.env, configToml),
-    statePath: join7(configDir(), "error-reports-claude-code.json")
-  });
-}
 
 // src/notice.ts
 function sessionNotice(connected, lastLogLine, now = Date.now()) {
@@ -2514,6 +2533,8 @@ main().then((code) => process.exit(code)).catch(async (err) => {
   logFailure(err);
   if (process.argv[2] === "activate" || process.argv[2] === "deactivate" || process.argv[2] === "setup") {
     console.error(`  ${err.message}`);
+    if (process.argv[2] === "activate")
+      await reportFailure(err, "activate");
     process.exit(1);
   }
   if (!INTERACTIVE.has(process.argv[2] ?? ""))
