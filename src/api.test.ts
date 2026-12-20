@@ -1,4 +1,4 @@
-import { describe, expect, ownPaths, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import {
   coalesceEdits,
   hideNames,
