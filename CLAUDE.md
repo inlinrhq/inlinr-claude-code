@@ -98,7 +98,10 @@ cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks c
   sync never writes back a token cleared while it ran.
 - `INLINR_HOME` moves `~/.inlinr` only under `NODE_ENV=test`.
 - Failures go to `~/.inlinr/claude-code.log` (shown by `/inlinr:status`) and,
-  once a day per error, to Admin → Errors. Off with `error_reports = false`,
+  once a day per error, to Admin → Errors. `activate` reports too (context
+  `activate`), never a code nobody approved in time, a 429 or a 5xx: the
+  person sees only its last line, and a broken sign-in otherwise reached
+  no one. Off with `error_reports = false`,
   `INLINR_ERROR_REPORTS=0`, or Claude Code's `DISABLE_ERROR_REPORTING` /
   `DISABLE_TELEMETRY`.
 - Cloud sessions get the plugin when it is installed from Anthropic's

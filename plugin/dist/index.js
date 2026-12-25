@@ -777,22 +777,38 @@ async function startDeviceFlow(apiUrl, hostname, platform, editor = "claude-code
       platform
     })
   });
-  if (!res.ok)
-    throw new Error(`could not start activation (HTTP ${res.status})`);
+  if (!res.ok) {
+    const err = new Error(`could not start activation (HTTP ${res.status})`);
+    if (passing(res.status))
+      Object.assign(err, { status: res.status });
+    throw err;
+  }
   return await res.json();
 }
+var passing = (status) => status === 429 || status >= 500;
+var POLL_TIMEOUT_MS = 1e4;
 async function pollDeviceToken(apiUrl, deviceCode) {
-  const res = await fetch(`${apiUrl}/api/auth/device/token`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ device_code: deviceCode })
-  });
+  let res;
+  try {
+    res = await fetch(`${apiUrl}/api/auth/device/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ device_code: deviceCode }),
+      signal: AbortSignal.timeout(POLL_TIMEOUT_MS)
+    });
+  } catch {
+    return { status: "pending" };
+  }
   const body = await res.json().catch(() => ({}));
   if (res.ok && typeof body.access_token === "string") {
     return { status: "ok", token: body.access_token };
   }
   if (body.error === "authorization_pending")
     return { status: "pending" };
+  if (passing(res.status))
+    return { status: "pending" };
+  if (body.error === "expired_token")
+    return { status: "expired" };
   return {
     status: "denied",
     error: typeof body.error === "string" ? body.error : `HTTP ${res.status}`
@@ -1034,142 +1050,6 @@ async function checkToken(apiUrl, token) {
   }
 }
 
-// src/commands/activate.ts
-function openBrowser(url) {
-  const [cmd, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
-  try {
-    execFileSync(cmd, args, { stdio: "ignore", timeout: 5000 });
-  } catch {}
-}
-async function activate(config, {
-  cloud = false,
-  replace = false,
-  editor = "claude-code"
-} = {}) {
-  if (cloud || process.env.CLAUDE_CODE_REMOTE === "true") {
-    console.log("");
-    for (const line of cloudSteps(config.apiUrl))
-      console.log(`  ${line}`);
-    return 0;
-  }
-  const current = connection(config);
-  if (current && current.from !== "env" && !replace) {
-    const state = await checkToken(config.apiUrl, current.token);
-    if (state === "unreachable") {
-      console.error("  inlinr.com could not be reached to check this machine's connection. Try again when online.");
-      return 1;
-    }
-    if (state === "ok") {
-      if (config.paused || !config.lastParsedAt) {
-        save({
-          ...config,
-          paused: false,
-          tokenTag: tokenTag(current.token),
-          lastParsedAt: new Date().toISOString(),
-          lastSyncAt: null,
-          files: {}
-        });
-        console.log("  This machine is already connected. Tracking starts now.");
-      } else {
-        console.log("  This machine is already connected and tracked.");
-      }
-      console.log("  To connect it to another inlinr account, run activation with --replace.");
-      return 0;
-    }
-  }
-  const init = await startDeviceFlow(config.apiUrl, hostname(), process.platform, editor);
-  openBrowser(init.verification_uri_complete);
-  console.log("");
-  console.log("  Approve this machine in the browser tab that just opened.");
-  console.log(`  If it did not open: ${init.verification_uri_complete}`);
-  console.log("");
-  console.log(`  The code, if it asks: ${init.user_code}`);
-  const deadline = Date.now() + init.expires_in * 1000;
-  const wait = Math.max(1, init.interval) * 1000;
-  let delay = 800;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, delay));
-    delay = wait;
-    const result = await pollDeviceToken(config.apiUrl, init.device_code);
-    if (result.status === "ok") {
-      const previous = new Set([config.deviceToken, machineToken()].filter(Boolean));
-      saveMachineToken(result.token);
-      save({
-        ...config,
-        deviceToken: "",
-        tokenTag: tokenTag(result.token),
-        paused: false,
-        lastParsedAt: new Date().toISOString(),
-        files: {}
-      }, "set");
-      previous.delete(result.token);
-      for (const old of previous)
-        await revokeDevice(config.apiUrl, old);
-      console.log("  Activated. Tracking starts now.");
-      console.log("  The inlinr VS Code extension and CLI on this machine use this connection too.");
-      return 0;
-    }
-    if (result.status === "denied") {
-      console.error(`  Activation failed: ${result.error}`);
-      return 1;
-    }
-  }
-  console.error("  That code expired. Run activation again.");
-  return 1;
-}
-
-// src/commands/deactivate.ts
-async function deactivate(config, mode) {
-  const source = connection(config);
-  if (!source) {
-    console.log("  This machine is not connected.");
-    return 0;
-  }
-  if (source.from === "env") {
-    console.log("  This machine uses INLINR_TOKEN. Remove it from the environment to stop tracking.");
-    return 0;
-  }
-  if (!mode) {
-    console.log("  Two ways to stop, nothing changed yet:");
-    console.log("  --pause    stop tracking Claude Code, Codex and Gemini CLI here; the inlinr extension and CLI keep this machine's connection");
-    console.log("  --machine  disconnect this machine: the token is revoked and every inlinr plugin on it stops");
-    return 0;
-  }
-  if (mode === "pause") {
-    save({ ...config, paused: true, lastParsedAt: null, files: {} });
-    console.log("  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.");
-    if (source.from === "machine") {
-      console.log("  The inlinr extension and CLI keep this machine's connection.");
-    }
-    return 0;
-  }
-  const revoked = await revokeDevice(config.apiUrl, source.token);
-  if (machineToken() === source.token)
-    saveMachineToken("");
-  save({
-    ...config,
-    deviceToken: "",
-    tokenTag: null,
-    paused: false,
-    lastParsedAt: null,
-    lastSyncAt: null,
-    files: {}
-  }, "set");
-  console.log(revoked ? "  Disconnected. The device has been revoked on inlinr.com too." : "  Disconnected locally. inlinr.com could not be reached, so remove the device from Settings when you can.");
-  const removed = removeClaudeCode(claudeDir());
-  if (removed)
-    console.log(`  ${removed.message}`);
-  if (machineToken()) {
-    console.log("  This machine is still connected through the inlinr extension or CLI with another token. Run /inlinr:deactivate --machine again to disconnect it too, or --pause to stop only Claude Code.");
-  } else if (source.from === "machine") {
-    console.log("  The inlinr extension and CLI on this machine shared this connection: they are signed out too.");
-  }
-  return 0;
-}
-
-// src/commands/session-check.ts
-import { readFileSync as readFileSync7 } from "node:fs";
-
 // src/failure.ts
 import { appendFileSync, mkdirSync as mkdirSync4, readFileSync as readFileSync6 } from "node:fs";
 import { join as join6 } from "node:path";
@@ -1272,18 +1152,157 @@ function logFailure(err) {
     appendFileSync(logPath(), line, "utf8");
   } catch {}
 }
-async function reportFailure(err) {
+async function reportFailure(err, context = "sync") {
   let configToml = null;
   try {
     configToml = readFileSync6(join6(configDir(), "config.toml"), "utf8");
   } catch {}
-  await reportError("sync", err, {
+  await reportError(context, err, {
     apiUrl: load().apiUrl,
     version: VERSION,
     enabled: reportsEnabled(process.env, configToml),
     statePath: join6(configDir(), "error-reports-claude-code.json")
   });
 }
+
+// src/commands/activate.ts
+function openBrowser(url) {
+  const [cmd, args] = process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  try {
+    execFileSync(cmd, args, { stdio: "ignore", timeout: 5000 });
+  } catch {}
+}
+async function activate(config, {
+  cloud = false,
+  replace = false,
+  editor = "claude-code"
+} = {}) {
+  if (cloud || process.env.CLAUDE_CODE_REMOTE === "true") {
+    console.log("");
+    for (const line of cloudSteps(config.apiUrl))
+      console.log(`  ${line}`);
+    return 0;
+  }
+  const current = connection(config);
+  if (current && current.from !== "env" && !replace) {
+    const state = await checkToken(config.apiUrl, current.token);
+    if (state === "unreachable") {
+      console.error("  inlinr.com could not be reached to check this machine's connection. Try again when online.");
+      return 1;
+    }
+    if (state === "ok") {
+      if (config.paused || !config.lastParsedAt) {
+        save({
+          ...config,
+          paused: false,
+          tokenTag: tokenTag(current.token),
+          lastParsedAt: new Date().toISOString(),
+          lastSyncAt: null,
+          files: {}
+        });
+        console.log("  This machine is already connected. Tracking starts now.");
+      } else {
+        console.log("  This machine is already connected and tracked.");
+      }
+      console.log("  To connect it to another inlinr account, run activation with --replace.");
+      return 0;
+    }
+  }
+  const init = await startDeviceFlow(config.apiUrl, hostname(), process.platform, editor);
+  openBrowser(init.verification_uri_complete);
+  console.log("");
+  console.log("  Approve this machine in the browser tab that just opened.");
+  console.log(`  If it did not open: ${init.verification_uri_complete}`);
+  console.log("");
+  console.log(`  The code, if it asks: ${init.user_code}`);
+  const deadline = Date.now() + init.expires_in * 1000;
+  const wait = Math.max(1, init.interval) * 1000;
+  let delay = 800;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, delay));
+    delay = wait;
+    const result = await pollDeviceToken(config.apiUrl, init.device_code);
+    if (result.status === "ok") {
+      const previous = new Set([config.deviceToken, machineToken()].filter(Boolean));
+      saveMachineToken(result.token);
+      save({
+        ...config,
+        deviceToken: "",
+        tokenTag: tokenTag(result.token),
+        paused: false,
+        lastParsedAt: new Date().toISOString(),
+        files: {}
+      }, "set");
+      previous.delete(result.token);
+      for (const old of previous)
+        await revokeDevice(config.apiUrl, old);
+      console.log("  Activated. Tracking starts now.");
+      console.log("  The inlinr VS Code extension and CLI on this machine use this connection too.");
+      return 0;
+    }
+    if (result.status === "expired")
+      break;
+    if (result.status === "denied") {
+      console.error(result.error === "invalid_grant" ? "  This code was already used or is unknown. Run activation again." : `  Activation failed: ${result.error}`);
+      await reportFailure(new Error(`device token refused: ${result.error}`), "activate");
+      return 1;
+    }
+  }
+  console.error("  That code expired. Run activation again.");
+  return 1;
+}
+
+// src/commands/deactivate.ts
+async function deactivate(config, mode) {
+  const source = connection(config);
+  if (!source) {
+    console.log("  This machine is not connected.");
+    return 0;
+  }
+  if (source.from === "env") {
+    console.log("  This machine uses INLINR_TOKEN. Remove it from the environment to stop tracking.");
+    return 0;
+  }
+  if (!mode) {
+    console.log("  Two ways to stop, nothing changed yet:");
+    console.log("  --pause    stop tracking Claude Code, Codex and Gemini CLI here; the inlinr extension and CLI keep this machine's connection");
+    console.log("  --machine  disconnect this machine: the token is revoked and every inlinr plugin on it stops");
+    return 0;
+  }
+  if (mode === "pause") {
+    save({ ...config, paused: true, lastParsedAt: null, files: {} });
+    console.log("  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.");
+    if (source.from === "machine") {
+      console.log("  The inlinr extension and CLI keep this machine's connection.");
+    }
+    return 0;
+  }
+  const revoked = await revokeDevice(config.apiUrl, source.token);
+  if (machineToken() === source.token)
+    saveMachineToken("");
+  save({
+    ...config,
+    deviceToken: "",
+    tokenTag: null,
+    paused: false,
+    lastParsedAt: null,
+    lastSyncAt: null,
+    files: {}
+  }, "set");
+  console.log(revoked ? "  Disconnected. The device has been revoked on inlinr.com too." : "  Disconnected locally. inlinr.com could not be reached, so remove the device from Settings when you can.");
+  const removed = removeClaudeCode(claudeDir());
+  if (removed)
+    console.log(`  ${removed.message}`);
+  if (machineToken()) {
+    console.log("  This machine is still connected through the inlinr extension or CLI with another token. Run /inlinr:deactivate --machine again to disconnect it too, or --pause to stop only Claude Code.");
+  } else if (source.from === "machine") {
+    console.log("  The inlinr extension and CLI on this machine shared this connection: they are signed out too.");
+  }
+  return 0;
+}
+
+// src/commands/session-check.ts
+import { readFileSync as readFileSync7 } from "node:fs";
 
 // src/notice.ts
 function sessionNotice(connected, lastLogLine, now = Date.now()) {
@@ -2422,6 +2441,8 @@ main().then((code) => process.exit(code)).catch(async (err) => {
   logFailure(err);
   if (process.argv[2] === "activate" || process.argv[2] === "deactivate" || process.argv[2] === "setup") {
     console.error(`  ${err.message}`);
+    if (process.argv[2] === "activate")
+      await reportFailure(err, "activate");
     process.exit(1);
   }
   if (!INTERACTIVE.has(process.argv[2] ?? ""))
