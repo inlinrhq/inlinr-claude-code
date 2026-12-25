@@ -186,12 +186,7 @@ export function parseTranscript(
     const message = entry.message as
       | { id?: unknown; model?: unknown; usage?: Usage }
       | undefined;
-    const result = entry.toolUseResult as
-      | {
-          filePath?: unknown;
-          structuredPatch?: Array<{ newLines?: unknown; oldLines?: unknown }>;
-        }
-      | undefined;
+    const result = entry.toolUseResult as EditResult | undefined;
 
     // Only conversation lines are activity. Bookkeeping lines (queue
     // operations, attachments, summaries) carry timestamps too, but they
@@ -237,20 +232,13 @@ export function parseTranscript(
       carry = key ? { id: key, ...next } : null;
     }
 
-    if (result && typeof result.filePath === "string" && result.filePath) {
-      const patch = Array.isArray(result.structuredPatch)
-        ? result.structuredPatch
-        : [];
-      let added = 0;
-      let removed = 0;
-      for (const hunk of patch) {
-        added += n(hunk.newLines);
-        removed += n(hunk.oldLines);
-      }
-      // A write with no patch is still an edit; it just has no measurable
-      // line delta. Recording it keeps "files touched" honest.
+    const path = editedPath(result);
+    if (result && path) {
+      // A write with nothing to count is still an edit. Recording it keeps
+      // "files touched" honest.
+      const { added, removed } = editedLines(result);
       edits.push({
-        path: result.filePath,
+        path,
         timestamp: at,
         lineChanges: added - removed,
         linesAdded: added,
@@ -274,6 +262,133 @@ export function parseTranscript(
     lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
     carry,
   };
+}
+
+/** What Edit, Write, MultiEdit and NotebookEdit leave in the transcript. */
+type EditResult = {
+  type?: unknown;
+  filePath?: unknown;
+  /** The whole file, for a Write. */
+  content?: unknown;
+  structuredPatch?: Array<{ lines?: unknown }>;
+  notebook_path?: unknown;
+  original_file?: unknown;
+  updated_file?: unknown;
+  edit_mode?: unknown;
+  old_source?: unknown;
+  new_source?: unknown;
+  error?: unknown;
+  /** Held for the user to review: nothing is written yet. */
+  staged?: unknown;
+};
+
+/** The file a tool result says it changed, or null when it changed none. */
+function editedPath(result: EditResult | undefined): string | null {
+  if (!result || result.staged === true) return null;
+  if (typeof result.filePath === "string" && result.filePath)
+    return result.filePath;
+  // A refused notebook edit has its path too, with the error beside it.
+  return typeof result.notebook_path === "string" &&
+    result.notebook_path &&
+    !result.error
+    ? result.notebook_path
+    : null;
+}
+
+type LineDelta = { added: number; removed: number };
+
+const textLines = (text: string): string[] => {
+  const lines = text.split("\n");
+  // The newline that ends a file opens no line.
+  if (lines[lines.length - 1] === "") lines.pop();
+  return lines;
+};
+
+function editedLines(result: EditResult): LineDelta {
+  if (typeof result.notebook_path === "string") return notebookLines(result);
+  // A new file has no patch: all of it was written.
+  if (result.type === "create" && typeof result.content === "string")
+    return { added: textLines(result.content).length, removed: 0 };
+  let added = 0;
+  let removed = 0;
+  // Only the marked lines: a hunk's own totals count the unchanged lines
+  // around the edit as well, three on each side.
+  for (const hunk of Array.isArray(result.structuredPatch)
+    ? result.structuredPatch
+    : []) {
+    if (!Array.isArray(hunk?.lines)) continue;
+    for (const line of hunk.lines) {
+      if (typeof line !== "string") continue;
+      if (line.startsWith("+")) added++;
+      else if (line.startsWith("-")) removed++;
+    }
+  }
+  return { added, removed };
+}
+
+/** The code and text of a notebook's cells, never their outputs. */
+function cellLines(notebook: unknown): string[] | null {
+  if (typeof notebook !== "string") return null;
+  try {
+    const cells = (JSON.parse(notebook) as { cells?: unknown }).cells;
+    if (!Array.isArray(cells)) return null;
+    return cells.flatMap((cell: { source?: unknown } | null) => {
+      const source = cell?.source;
+      return textLines(
+        Array.isArray(source) ? source.join("") : String(source ?? ""),
+      );
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * NotebookEdit gives no patch: the notebook before and after, or, when Claude
+ * Code left those out of the transcript, the one cell it changed.
+ */
+function notebookLines(result: EditResult): LineDelta {
+  const before = cellLines(result.original_file);
+  const after = cellLines(result.updated_file);
+  if (before && after) return changedLines(before, after);
+  const { edit_mode: mode, old_source: old, new_source: source } = result;
+  const text = (v: unknown) => (typeof v === "string" ? textLines(v) : []);
+  if (mode === "insert") return changedLines([], text(source));
+  // Without what the cell held, how much of it changed cannot be known.
+  if (typeof old !== "string") return { added: 0, removed: 0 };
+  return changedLines(text(old), mode === "delete" ? [] : text(source));
+}
+
+/** Past this many line pairs, all between the first and last change counts. */
+const MAX_DIFF_CELLS = 4_000_000;
+
+/** What a line diff would mark, by the longest common subsequence. */
+function changedLines(before: string[], after: string[]): LineDelta {
+  let start = 0;
+  let a = before.length;
+  let b = after.length;
+  while (start < a && start < b && before[start] === after[start]) start++;
+  while (a > start && b > start && before[a - 1] === after[b - 1]) {
+    a--;
+    b--;
+  }
+  const old = before.slice(start, a);
+  const now = after.slice(start, b);
+  let kept = new Array<number>(now.length + 1).fill(0);
+  if (old.length * now.length <= MAX_DIFF_CELLS) {
+    for (const line of old) {
+      const next = [0];
+      for (let i = 0; i < now.length; i++)
+        next.push(
+          line === now[i]
+            ? (kept[i] ?? 0) + 1
+            : Math.max(next[i] ?? 0, kept[i + 1] ?? 0),
+        );
+      kept = next;
+    }
+  }
+  const same = kept[now.length] ?? 0;
+  return { added: now.length - same, removed: old.length - same };
 }
 
 /** At most this many paths per line: a `find` can name hundreds. */
