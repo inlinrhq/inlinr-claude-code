@@ -77,8 +77,16 @@ cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks c
   --remove` take the hooks out. Never add a `type: "command"` hook back to
   `plugin/`.
 - Each transcript keeps its own read offset in `claude-code.json`;
-  `lastParsedAt` is set once at activation and never moved, so nothing from
-  before activation is sent.
+  `lastParsedAt` is set once at activation and never moved, so no sync
+  sends anything from before activation. The one exception is `backfill`
+  (`src/commands/backfill.ts`), which `/inlinr:activate` offers once the
+  hooks are in: on a yes, the Claude Code transcripts of the 30 days before
+  activation, read hour by hour (a read's tokens go on its last beat) under
+  the sync lock. Only when `backfillUntil` is set, which `activate` does
+  only on a machine with no `claude-code.json` yet, and which a pause, a
+  sign-out, another account and the backfill itself clear: an upgraded
+  machine, or one whose past belongs to an earlier connection, is never
+  offered it.
 - One token per machine. `connection`: this file's `deviceToken` (saved by
   a release before 0.7.0, moved to `config.toml` by the first sync when that
   has none), then `config.toml`'s, then `INLINR_TOKEN` (only when the machine

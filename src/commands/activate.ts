@@ -9,6 +9,7 @@ import {
 import {
   type Config,
   connection,
+  hasConfigFile,
   machineToken,
   save,
   saveMachineToken,
@@ -55,6 +56,9 @@ export async function activate(
     editor = "claude-code" as AiTool,
   }: { cloud?: boolean; replace?: boolean; editor?: AiTool } = {},
 ): Promise<number> {
+  // Read before anything is saved: only a machine this plugin never
+  // tracked may send its past (`backfillUntil`).
+  const fresh = !hasConfigFile();
   // One connection per machine. Already connected (by this plugin, the
   // inlinr extension or the CLI), activating again would switch every
   // plugin on the machine to whichever account approves the new code, in
@@ -76,12 +80,16 @@ export async function activate(
     }
     if (state === "ok") {
       if (config.paused || !config.lastParsedAt) {
+        const now = new Date().toISOString();
         save({
           ...config,
           paused: false,
           tokenTag: tokenTag(current.token),
-          lastParsedAt: new Date().toISOString(),
+          lastParsedAt: now,
           lastSyncAt: null,
+          // Connected by the CLI or the extension, and new to this plugin:
+          // its past here may be sent. Resumed after a pause: never.
+          backfillUntil: fresh ? now : null,
           files: {},
         });
         console.log(
@@ -143,13 +151,17 @@ export async function activate(
         [config.deviceToken, machineToken()].filter(Boolean),
       );
       saveMachineToken(result.token);
+      const now = new Date().toISOString();
       save(
         {
           ...config,
           deviceToken: "",
           tokenTag: tokenTag(result.token),
           paused: false,
-          lastParsedAt: new Date().toISOString(),
+          lastParsedAt: now,
+          // A machine this plugin tracked or paused before: its past
+          // belongs to that connection, so no backfill under this one.
+          backfillUntil: fresh ? now : null,
           files: {},
         },
         "set",

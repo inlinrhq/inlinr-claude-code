@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 // src/agents/setup.ts
 import {
   copyFileSync,
-  existsSync,
+  existsSync as existsSync2,
   mkdirSync as mkdirSync2,
   readdirSync as readdirSync2,
   readFileSync as readFileSync3,
@@ -18,12 +18,14 @@ import { join as join3 } from "node:path";
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
   statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync
 } from "node:fs";
 import { homedir } from "node:os";
@@ -88,6 +90,9 @@ function configDir() {
   return join(homedir(), ".inlinr");
 }
 var configPath = () => join(configDir(), "claude-code.json");
+function hasConfigFile() {
+  return existsSync(configPath());
+}
 function load() {
   try {
     const raw = JSON.parse(readFileSync(configPath(), "utf8"));
@@ -101,6 +106,7 @@ function load() {
       tokenTag: typeof raw.tokenTag === "string" ? raw.tokenTag : null,
       paused: typeof raw.paused === "boolean" ? raw.paused : !deviceToken && !lastParsedAt,
       latest: readLatest(raw),
+      backfillUntil: typeof raw.backfillUntil === "string" ? raw.backfillUntil : null,
       files: raw.files && typeof raw.files === "object" ? raw.files : {}
     };
   } catch {
@@ -304,6 +310,12 @@ function acquireSyncLock(now = Date.now()) {
   }
   return null;
 }
+function touchSyncLock() {
+  const now = new Date;
+  try {
+    utimesSync(join(configDir(), "claude-code.lock"), now, now);
+  } catch {}
+}
 
 // src/agents/sources.ts
 import { readdirSync, readFileSync as readFileSync2, statSync as statSync2 } from "node:fs";
@@ -416,7 +428,7 @@ function installStandalone(self) {
 }
 function refreshStandalone(self, version) {
   const target = standalonePath();
-  if (self === target || !existsSync(target))
+  if (self === target || !existsSync2(target))
     return;
   const installed = bundleVersion(readFileSync3(target, "utf8"));
   if (installed && !older(installed, version))
@@ -619,7 +631,7 @@ function newestPluginBundle(home) {
       if (!/^\d+\.\d+\.\d+$/.test(version))
         continue;
       const path = join3(plugin, version, "dist", "index.js");
-      if (!existsSync(path))
+      if (!existsSync2(path))
         continue;
       if (!best || older(best.version, version))
         best = { path, version };
@@ -1012,7 +1024,8 @@ async function sendHeartbeats(apiUrl, as, beats) {
         ...auth,
         ...cloudAccountHeader()
       },
-      body: JSON.stringify(chunk)
+      body: JSON.stringify(chunk),
+      signal: AbortSignal.timeout(60000)
     });
     if (!res.ok) {
       throw Object.assign(new Error(`ingest rejected a batch (HTTP ${res.status})`), { accepted, status: res.status });
@@ -1140,7 +1153,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.11.3";
+var VERSION = "0.12.0";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
@@ -1177,6 +1190,7 @@ async function activate(config, {
   replace = false,
   editor = "claude-code"
 } = {}) {
+  const fresh = !hasConfigFile();
   if (cloud || process.env.CLAUDE_CODE_REMOTE === "true") {
     console.log("");
     for (const line of cloudSteps(config.apiUrl))
@@ -1192,12 +1206,14 @@ async function activate(config, {
     }
     if (state === "ok") {
       if (config.paused || !config.lastParsedAt) {
+        const now = new Date().toISOString();
         save({
           ...config,
           paused: false,
           tokenTag: tokenTag(current.token),
-          lastParsedAt: new Date().toISOString(),
+          lastParsedAt: now,
           lastSyncAt: null,
+          backfillUntil: fresh ? now : null,
           files: {}
         });
         console.log("  This machine is already connected. Tracking starts now.");
@@ -1225,12 +1241,14 @@ async function activate(config, {
     if (result.status === "ok") {
       const previous = new Set([config.deviceToken, machineToken()].filter(Boolean));
       saveMachineToken(result.token);
+      const now = new Date().toISOString();
       save({
         ...config,
         deviceToken: "",
         tokenTag: tokenTag(result.token),
         paused: false,
-        lastParsedAt: new Date().toISOString(),
+        lastParsedAt: now,
+        backfillUntil: fresh ? now : null,
         files: {}
       }, "set");
       previous.delete(result.token);
@@ -1252,194 +1270,69 @@ async function activate(config, {
   return 1;
 }
 
-// src/commands/deactivate.ts
-async function deactivate(config, mode) {
-  const source = connection(config);
-  if (!source) {
-    console.log("  This machine is not connected.");
-    return 0;
-  }
-  if (source.from === "env") {
-    console.log("  This machine uses INLINR_TOKEN. Remove it from the environment to stop tracking.");
-    return 0;
-  }
-  if (!mode) {
-    console.log("  Two ways to stop, nothing changed yet:");
-    console.log("  --pause    stop tracking Claude Code, Codex and Gemini CLI here; the inlinr extension and CLI keep this machine's connection");
-    console.log("  --machine  disconnect this machine: the token is revoked and every inlinr plugin on it stops");
-    return 0;
-  }
-  if (mode === "pause") {
-    save({ ...config, paused: true, lastParsedAt: null, files: {} });
-    console.log("  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.");
-    if (source.from === "machine") {
-      console.log("  The inlinr extension and CLI keep this machine's connection.");
-    }
-    return 0;
-  }
-  const revoked = await revokeDevice(config.apiUrl, source.token);
-  if (machineToken() === source.token)
-    saveMachineToken("");
-  save({
-    ...config,
-    deviceToken: "",
-    tokenTag: null,
-    paused: false,
-    lastParsedAt: null,
-    lastSyncAt: null,
-    files: {}
-  }, "set");
-  console.log(revoked ? "  Disconnected. The device has been revoked on inlinr.com too." : "  Disconnected locally. inlinr.com could not be reached, so remove the device from Settings when you can.");
-  const removed = removeClaudeCode(claudeDir());
-  if (removed)
-    console.log(`  ${removed.message}`);
-  if (machineToken()) {
-    console.log("  This machine is still connected through the inlinr extension or CLI with another token. Run /inlinr:deactivate --machine again to disconnect it too, or --pause to stop only Claude Code.");
-  } else if (source.from === "machine") {
-    console.log("  The inlinr extension and CLI on this machine shared this connection: they are signed out too.");
-  }
-  return 0;
-}
-
-// src/commands/session-check.ts
-import { readFileSync as readFileSync7 } from "node:fs";
-
-// src/notice.ts
-function sessionNotice(connected, lastLogLine, now = Date.now()) {
-  if (!connected) {
-    return [
-      "inlinr (time tracking plugin) is installed but this machine is not connected to an inlinr account, so nothing is being tracked.",
-      "Mention this to the user once, briefly, at a natural point in your first reply, and offer to connect it.",
-      "If they agree, use the inlinr:activate skill."
-    ].join(" ");
-  }
-  const m = lastLogLine?.match(/^(\S+) .*HTTP 401/);
-  if (m?.[1]) {
-    const at = Date.parse(m[1]);
-    if (Number.isFinite(at) && now - at < 48 * 3600 * 1000) {
-      return [
-        "inlinr (time tracking plugin) is installed but inlinr.com refused this machine's token: the device was probably removed from the account, so nothing is being tracked.",
-        "Mention this to the user once, briefly, and offer to reconnect it with the inlinr:activate skill."
-      ].join(" ");
-    }
-  }
-  return null;
-}
-function cloudNotice(state, settingsUrl) {
-  if (state === "blocked")
-    return [
-      "inlinr: this Claude Code cloud session cannot reach inlinr.com (time tracking): the network access of its environment does not allow that domain, so its time is not sent.",
-      "Mention this to the user once, briefly, at a natural point in your first reply.",
-      "To fix it: on claude.ai/code, open the settings of this cloud environment (the gear beside it), set its network access to Custom and add inlinr.com to the allowed domains; the next session is tracked. Or, with no network setting at all: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com; the plugin brings the inlinr connector."
-    ].join(" ");
-  const why = state === "refused" ? "inlinr.com refused this cloud environment's setup line (revoked, or made by another claude.ai account), so this session is not tracked." : "this Claude Code cloud session is not tracked by inlinr (time tracking): its environment has no inlinr setup line, and the inlinr cloud plugin (inlinr-cloud) is not installed.";
-  const line = `open ${settingsUrl}, choose Add device then Get the setup line, and paste it into the Setup script of this cloud environment (claude.ai/code, the gear beside the environment), adding inlinr.com to its allowed domains if its network access is Custom.`;
-  return [
-    `inlinr: ${why}`,
-    "Mention this to the user once, briefly, at a natural point in your first reply.",
-    state === "refused" ? `To track this environment again: ${line}` : [
-      "Two ways to track it.",
-      `With no token and no network setting: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com. The plugin brings the inlinr connector (if the user already added a connector named inlinr by hand, claude.ai attaches it) and every cloud session is then tracked.`,
-      `Or, for one environment: ${line}`
-    ].join(" "),
-    "Never ask the user to paste the line or a token into this chat."
-  ].join(" ");
-}
-function sharedConnectionNotice() {
-  return [
-    "inlinr (time tracking plugin) now tracks Claude Code sessions on this machine, using the connection the inlinr extension or CLI made here (one connection per machine).",
-    "Mention this to the user once, briefly, in your first reply.",
-    "If they do not want Claude Code tracked here, run the inlinr:deactivate skill and choose to pause; the extension keeps tracking."
-  ].join(" ");
-}
-
-// src/commands/session-check.ts
-function lastLogLine() {
+// src/repo.ts
+import { execFileSync as execFileSync2 } from "node:child_process";
+import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
+import { basename as basename2, dirname as dirname2 } from "node:path";
+function git(cwd, args) {
   try {
-    const lines = readFileSync7(logPath(), "utf8").trim().split(`
-`);
-    return lines[lines.length - 1] || null;
+    return execFileSync2("git", args, {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 3000
+    }).trim();
   } catch {
-    return null;
+    return "";
   }
 }
-async function cloudSessionNotice(connected, apiUrl) {
-  const url = cloudSettingsUrl(apiUrl);
-  if (companionInstalled(claudeDir()))
-    return null;
-  if (!connected)
-    return cloudNotice("no-token", url);
-  if (!await reachable(apiUrl))
-    return cloudNotice("blocked", url);
-  const m = lastLogLine()?.match(/^(\S+) .*HTTP 401/);
-  const at = m?.[1] ? Date.parse(m[1]) : Number.NaN;
-  return Number.isFinite(at) && Date.now() - at < 48 * 3600 * 1000 ? cloudNotice("refused", url) : null;
+function firstRemote(root) {
+  const name = git(root, ["remote"]).split(`
+`)[0]?.trim();
+  return name ? git(root, ["remote", "get-url", name]) : "";
 }
-async function reachable(apiUrl, timeoutMs = 2500) {
-  try {
-    await fetch(apiUrl, {
-      method: "HEAD",
-      signal: AbortSignal.timeout(timeoutMs)
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-async function sessionCheck(config) {
-  if (config.paused)
-    return 0;
-  const source = tokenSource(config);
-  const notice = process.env.CLAUDE_CODE_REMOTE === "true" ? await cloudSessionNotice(Boolean(source), config.apiUrl) : source?.from === "machine" && !config.lastParsedAt ? sharedConnectionNotice() : sessionNotice(Boolean(source), lastLogLine());
-  if (notice) {
-    console.log(JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: "SessionStart",
-        additionalContext: notice
-      }
-    }));
-  }
-  return 0;
-}
-
-// src/commands/setup.ts
-import { resolve } from "node:path";
-var self = () => resolve(process.argv[1] ?? "");
-var NAMES = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  "gemini-cli": "Gemini CLI"
-};
-function setup(tool, remove = false) {
-  if (tool !== "claude-code" && tool !== "codex" && tool !== "gemini-cli") {
-    console.error("  Usage: setup claude-code | setup codex | setup gemini-cli");
-    return 2;
-  }
-  if (remove) {
-    if (tool !== "claude-code") {
-      console.error("  --remove is for setup claude-code only.");
-      return 2;
+function repoResolver() {
+  const cache = new Map;
+  const lookup = (dir) => {
+    const root = git(dir, ["rev-parse", "--show-toplevel"]);
+    if (!root)
+      return null;
+    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
+    const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename2(root);
+    if (!remote && !project)
+      return null;
+    const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    return {
+      remote,
+      project,
+      root,
+      branch: branch === "HEAD" ? "" : branch
+    };
+  };
+  return (dir) => {
+    let d = dir;
+    while (d && !existsSync3(d)) {
+      const up = dirname2(d);
+      if (up === d)
+        return null;
+      d = up;
     }
-    const removed = removeClaudeCode(claudeDir());
-    console.log("");
-    console.log(`  ${removed?.message ?? "No inlinr hook in Claude Code's settings."}`);
-    console.log("");
-    return 0;
-  }
-  const script = installStandalone(self());
-  const result = tool === "claude-code" ? setupClaudeCode(process.execPath, script, claudeDir()) : tool === "codex" ? setupCodex(process.execPath, script) : setupGemini(process.execPath, script);
-  console.log("");
-  console.log(`  ${result.message}`);
-  if (result.ok) {
-    console.log(tool === "claude-code" ? "  Every Claude Code session on this machine now sends its time to inlinr, from the next one on." : `  ${NAMES[tool]} now sends its sessions to inlinr after each turn.`);
-  }
-  console.log("");
-  return result.ok ? 0 : 1;
+    if (!d)
+      return null;
+    try {
+      if (statSync3(d).isFile())
+        d = dirname2(d);
+    } catch {
+      return null;
+    }
+    const hit = cache.get(d);
+    if (hit !== undefined)
+      return hit;
+    const repo = lookup(d);
+    cache.set(d, repo);
+    return repo;
+  };
 }
-
-// src/commands/status.ts
-import { existsSync as existsSync2 } from "node:fs";
-import { hostname as hostname2 } from "node:os";
 
 // src/sessions.ts
 import {
@@ -1447,7 +1340,7 @@ import {
   openSync as openSync2,
   readdirSync as readdirSync4,
   readSync,
-  statSync as statSync3
+  statSync as statSync4
 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join7 } from "node:path";
@@ -1476,7 +1369,7 @@ function transcripts() {
       if (!e.name.endsWith(".jsonl"))
         continue;
       try {
-        const st = statSync3(full);
+        const st = statSync4(full);
         out.push({
           tool: "claude-code",
           key: full,
@@ -1522,95 +1415,6 @@ function hasNew(config, t) {
   return Number.isNaN(since) || t.mtime.getTime() > since;
 }
 
-// src/commands/status.ts
-async function status(config) {
-  if (process.env.CLAUDE_CODE_REMOTE === "true")
-    return cloudStatus(config);
-  const all = sessionFiles();
-  const pending = all.filter((t) => hasNew(config, t)).length;
-  const count = (tool) => all.filter((t) => t.tool === tool).length;
-  const source = tokenSource(config);
-  const connected = config.paused ? "paused on this machine — /inlinr:activate resumes" : !source ? "not connected — run /inlinr:activate" : source.from === "machine" ? "connected (this machine's, shared with the inlinr CLI and VS Code)" : source.from === "plugin" ? "connected (this plugin's own; /inlinr:activate shares it)" : "connected (INLINR_TOKEN)";
-  console.log("");
-  console.log(`  Plugin      ${VERSION}`);
-  for (const line of updateLines(VERSION, config.latest ?? null)) {
-    console.log(`              ${line}`);
-  }
-  console.log(`  Machine     ${hostname2()}`);
-  console.log(`  Account     ${connected}`);
-  if (source?.from === "plugin" && machineToken() && machineToken() !== source.token) {
-    console.log("              the inlinr extension and CLI here use another connection (two devices, maybe two accounts)");
-  }
-  const behavior = machineBehavior();
-  if (behavior.pausedUntil) {
-    console.log(`  Tracking    paused on this machine ${Number.isFinite(behavior.pausedUntil) ? `until ${new Date(behavior.pausedUntil).toLocaleString()}` : "until `inlinr resume` (or Resume tracking in VS Code)"}; nothing is sent`);
-  }
-  if (behavior.hideFileNames || behavior.hideBranchNames) {
-    const hidden = [
-      behavior.hideFileNames ? "file names" : "",
-      behavior.hideBranchNames ? "branches" : ""
-    ].filter(Boolean);
-    console.log(`  Hidden      ${hidden.join(" and ")} (config.toml)`);
-  }
-  console.log(`  Hooks       ${hasClaudeCodeHooks(claudeDir()) ? "in Claude Code's settings, every local session is tracked" : "none — /inlinr:activate adds them to Claude Code's settings"}`);
-  console.log(`  Server      ${config.apiUrl}`);
-  console.log(`  Last sync   ${config.lastSyncAt ? new Date(config.lastSyncAt).toLocaleString() : "never"}`);
-  console.log(`  Transcripts ${all.length} found, ${pending} with something new`);
-  console.log(`              Claude Code ${count("claude-code")}, Codex ${count("codex")}, Gemini CLI ${count("gemini-cli")}`);
-  if (token(config) && all.length === 0) {
-    console.log("");
-    console.log("  No transcripts found. Claude Code writes them under ~/.claude/projects,");
-    console.log("  so this is expected on a machine where you have not used it yet.");
-  }
-  const log = logPath();
-  if (existsSync2(log)) {
-    console.log("");
-    console.log(`  Errors have been logged to ${log}`);
-  }
-  console.log("");
-  return 0;
-}
-async function cloudStatus(config) {
-  const dir = claudeDir();
-  const source = tokenSource(config);
-  const hooks = hasSetupLineHooks(dir);
-  const setupLine = Boolean(source) && hooks;
-  const companion = companionInstalled(dir);
-  const behavior = machineBehavior();
-  const paused = config.paused || Boolean(behavior.pausedUntil);
-  const up = setupLine ? await reachable(config.apiUrl) : null;
-  const session = cloudSession();
-  console.log("");
-  console.log(`  Plugin      ${VERSION}`);
-  for (const line of updateLines(VERSION, config.latest ?? null)) {
-    console.log(`              ${line}`);
-  }
-  if (session)
-    console.log(`  Session     ${session}`);
-  console.log(`  Setup line  ${setupLine ? up ? "in this environment, inlinr.com reachable" : "in this environment, but inlinr.com cannot be reached from here" : hooks ? "its hooks, but no token: the plugin sends only once the connector claims the session" : source ? "a token, but no setup line's hooks run it" : "none in this environment"}`);
-  console.log(`  Connector   ${companion ? "inlinr-cloud installed: its hooks call the inlinr connector" : "inlinr-cloud not installed"}`);
-  console.log(`  Tracked     ${cloudVerdict({
-    paused,
-    setupLine,
-    hooks,
-    reachable: up,
-    companion
-  })}`);
-  if (setupLine && config.lastSyncAt) {
-    console.log(`  Last sync   ${new Date(config.lastSyncAt).toLocaleString()}`);
-  }
-  console.log("");
-  console.log("  A session that works in no repository is counted in a project named scratch.");
-  const log = logPath();
-  if (existsSync2(log))
-    console.log(`  Errors have been logged to ${log}`);
-  console.log("");
-  return 0;
-}
-
-// src/agents/codex.ts
-import { posix, win32 } from "node:path";
-
 // src/transcript.ts
 var emptyTokens = () => ({
   input: 0,
@@ -1621,6 +1425,7 @@ var emptyTokens = () => ({
 var n = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0;
 function parseTranscript(content, options = {}) {
   const sinceMs = options.since ? options.since.getTime() : null;
+  const untilMs = options.until ? options.until.getTime() : null;
   let id = "";
   let cwd = "";
   let model = "";
@@ -1654,6 +1459,8 @@ function parseTranscript(content, options = {}) {
     if (typeof entry.cwd === "string" && entry.cwd)
       cwd = entry.cwd;
     if (sinceMs !== null && ts <= sinceMs)
+      continue;
+    if (untilMs !== null && ts > untilMs)
       continue;
     const message = entry.message;
     const result = entry.toolUseResult;
@@ -1842,7 +1649,436 @@ function isEmpty(session) {
   return session.edits.length === 0 && session.activity.length === 0 && session.tokens.input === 0 && session.tokens.output === 0 && session.tokens.cacheRead === 0 && session.tokens.cacheWrite === 0;
 }
 
+// src/commands/backfill.ts
+var DAY_MS = 86400000;
+var BACKFILL_DAYS = 30;
+var MAX_FILE_BYTES = 256 * 1024 * 1024;
+var MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+var LOCK_WAIT_MS = 30000;
+function backfillRefusal(config) {
+  if (process.env.CLAUDE_CODE_REMOTE === "true")
+    return "cloud";
+  if (config.paused)
+    return "paused";
+  const source = tokenSource(config);
+  if (!source || !config.lastParsedAt)
+    return "not-connected";
+  if (!config.backfillUntil)
+    return "done";
+  if (source.from === "env" || config.tokenTag !== tokenTag(source.token))
+    return "done";
+  if (machineBehavior().pausedUntil)
+    return "machine-paused";
+  return null;
+}
+var SAY = {
+  cloud: "A cloud session has no past transcripts on this machine to send.",
+  "not-connected": "This machine is not connected: run /inlinr:activate first.",
+  paused: "Tracking is paused here: nothing is sent.",
+  done: "Nothing to send: the days before activation can only be sent once, right after this plugin first connects a machine.",
+  "machine-paused": "This machine is paused (inlinr pause): nothing is sent."
+};
+function hourOf(line) {
+  const m = /"timestamp":"(\d{4}-\d{2}-\d{2}T\d{2})/.exec(line);
+  return m?.[1] ?? null;
+}
+async function waitForLock() {
+  const end = Date.now() + LOCK_WAIT_MS;
+  for (;; ) {
+    const release = acquireSyncLock();
+    if (release || Date.now() >= end)
+      return release;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+async function backfill(start) {
+  const early = backfillRefusal(start);
+  if (early) {
+    console.log(`  ${SAY[early]}`);
+    return early === "not-connected" ? 1 : 0;
+  }
+  const release = await waitForLock();
+  if (!release) {
+    console.log("  inlinr is sending this machine's work right now. Try again in a minute.");
+    return 1;
+  }
+  try {
+    const config = load();
+    const refusal = backfillRefusal(config);
+    if (refusal) {
+      console.log(`  ${SAY[refusal]}`);
+      return refusal === "not-connected" ? 1 : 0;
+    }
+    const source = tokenSource(config);
+    const until = new Date(config.backfillUntil);
+    const from = new Date(Date.now() - BACKFILL_DAYS * DAY_MS);
+    const done = () => save({ ...load(), backfillUntil: null });
+    if (from >= until) {
+      done();
+      console.log("  Activated more than 30 days ago: nothing to send.");
+      return 0;
+    }
+    const resolve = repoResolver();
+    let sent = 0;
+    let accepted = 0;
+    let budget = MAX_TOTAL_BYTES;
+    let tooLarge = 0;
+    let overBudget = 0;
+    const files = transcripts().filter((t) => t.mtime.getTime() > from.getTime()).sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
+    for (const t of files) {
+      touchSyncLock();
+      if (t.size > MAX_FILE_BYTES) {
+        tooLarge++;
+        continue;
+      }
+      if (t.size > budget) {
+        overBudget++;
+        continue;
+      }
+      budget -= t.size;
+      let text;
+      try {
+        text = readFrom(t.path, 0, t.size).text;
+      } catch {
+        continue;
+      }
+      const hours = new Map;
+      for (const line of text.split(`
+`)) {
+        const hour = hourOf(line);
+        if (!hour)
+          continue;
+        const group = hours.get(hour);
+        if (group)
+          group.push(line);
+        else
+          hours.set(hour, [line]);
+      }
+      const beats = [];
+      let carry = null;
+      const memory = {};
+      for (const lines of hours.values()) {
+        const session = parseTranscript(lines.join(`
+`), {
+          since: from,
+          until,
+          carry,
+          subagent: t.subagent
+        });
+        if (!session)
+          continue;
+        carry = session.carry;
+        if (isEmpty(session))
+          continue;
+        beats.push(...toHeartbeats(session, resolve, VERSION, memory, null));
+      }
+      const now = load();
+      if (backfillRefusal(now)) {
+        console.log("  Stopped: tracking was paused or the machine signed out meanwhile.");
+        break;
+      }
+      const sendable = hideNames(beats, machineBehavior());
+      if (sendable.length === 0)
+        continue;
+      const result = await sendHeartbeats(config.apiUrl, { token: source?.token ?? "" }, sendable);
+      sent += sendable.length;
+      accepted += result.accepted;
+    }
+    done();
+    const days = Math.round((until.getTime() - from.getTime()) / DAY_MS);
+    console.log(sent === 0 ? `  Nothing from Claude Code in the ${days} days before activation.` : `  Sent the Claude Code work of the ${days} days before activation (${accepted} records).`);
+    if (tooLarge > 0)
+      console.log(`  ${tooLarge} transcript${tooLarge === 1 ? " was" : "s were"} too large to read and left out.`);
+    if (overBudget > 0)
+      console.log(`  ${overBudget} older transcript${overBudget === 1 ? " was" : "s were"} left out: the first 1 GB, newest first, is read at most.`);
+    return 0;
+  } finally {
+    release();
+  }
+}
+
+// src/commands/deactivate.ts
+async function deactivate(config, mode) {
+  const source = connection(config);
+  if (!source) {
+    console.log("  This machine is not connected.");
+    return 0;
+  }
+  if (source.from === "env") {
+    console.log("  This machine uses INLINR_TOKEN. Remove it from the environment to stop tracking.");
+    return 0;
+  }
+  if (!mode) {
+    console.log("  Two ways to stop, nothing changed yet:");
+    console.log("  --pause    stop tracking Claude Code, Codex and Gemini CLI here; the inlinr extension and CLI keep this machine's connection");
+    console.log("  --machine  disconnect this machine: the token is revoked and every inlinr plugin on it stops");
+    return 0;
+  }
+  if (mode === "pause") {
+    save({
+      ...config,
+      paused: true,
+      lastParsedAt: null,
+      backfillUntil: null,
+      files: {}
+    });
+    console.log("  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.");
+    if (source.from === "machine") {
+      console.log("  The inlinr extension and CLI keep this machine's connection.");
+    }
+    return 0;
+  }
+  const revoked = await revokeDevice(config.apiUrl, source.token);
+  if (machineToken() === source.token)
+    saveMachineToken("");
+  save({
+    ...config,
+    deviceToken: "",
+    tokenTag: null,
+    paused: false,
+    lastParsedAt: null,
+    lastSyncAt: null,
+    backfillUntil: null,
+    files: {}
+  }, "set");
+  console.log(revoked ? "  Disconnected. The device has been revoked on inlinr.com too." : "  Disconnected locally. inlinr.com could not be reached, so remove the device from Settings when you can.");
+  const removed = removeClaudeCode(claudeDir());
+  if (removed)
+    console.log(`  ${removed.message}`);
+  if (machineToken()) {
+    console.log("  This machine is still connected through the inlinr extension or CLI with another token. Run /inlinr:deactivate --machine again to disconnect it too, or --pause to stop only Claude Code.");
+  } else if (source.from === "machine") {
+    console.log("  The inlinr extension and CLI on this machine shared this connection: they are signed out too.");
+  }
+  return 0;
+}
+
+// src/commands/session-check.ts
+import { readFileSync as readFileSync7 } from "node:fs";
+
+// src/notice.ts
+function sessionNotice(connected, lastLogLine, now = Date.now()) {
+  if (!connected) {
+    return [
+      "inlinr (time tracking plugin) is installed but this machine is not connected to an inlinr account, so nothing is being tracked.",
+      "Mention this to the user once, briefly, at a natural point in your first reply, and offer to connect it.",
+      "If they agree, use the inlinr:activate skill."
+    ].join(" ");
+  }
+  const m = lastLogLine?.match(/^(\S+) .*HTTP 401/);
+  if (m?.[1]) {
+    const at = Date.parse(m[1]);
+    if (Number.isFinite(at) && now - at < 48 * 3600 * 1000) {
+      return [
+        "inlinr (time tracking plugin) is installed but inlinr.com refused this machine's token: the device was probably removed from the account, so nothing is being tracked.",
+        "Mention this to the user once, briefly, and offer to reconnect it with the inlinr:activate skill."
+      ].join(" ");
+    }
+  }
+  return null;
+}
+function cloudNotice(state, settingsUrl) {
+  if (state === "blocked")
+    return [
+      "inlinr: this Claude Code cloud session cannot reach inlinr.com (time tracking): the network access of its environment does not allow that domain, so its time is not sent.",
+      "Mention this to the user once, briefly, at a natural point in your first reply.",
+      "To fix it: on claude.ai/code, open the settings of this cloud environment (the gear beside it), set its network access to Custom and add inlinr.com to the allowed domains; the next session is tracked. Or, with no network setting at all: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com; the plugin brings the inlinr connector."
+    ].join(" ");
+  const why = state === "refused" ? "inlinr.com refused this cloud environment's setup line (revoked, or made by another claude.ai account), so this session is not tracked." : "this Claude Code cloud session is not tracked by inlinr (time tracking): its environment has no inlinr setup line, and the inlinr cloud plugin (inlinr-cloud) is not installed.";
+  const line = `open ${settingsUrl}, choose Add device then Get the setup line, and paste it into the Setup script of this cloud environment (claude.ai/code, the gear beside the environment), adding inlinr.com to its allowed domains if its network access is Custom.`;
+  return [
+    `inlinr: ${why}`,
+    "Mention this to the user once, briefly, at a natural point in your first reply.",
+    state === "refused" ? `To track this environment again: ${line}` : [
+      "Two ways to track it.",
+      `With no token and no network setting: on claude.ai, Plugins, Add, Add a marketplace inlinrhq/inlinr-claude-code, add inlinr cloud from it, then on inlinr cloud choose Finish setup and Connect beside inlinr (keep the detected sign-in choices) and allow it on inlinr.com. The plugin brings the inlinr connector (if the user already added a connector named inlinr by hand, claude.ai attaches it) and every cloud session is then tracked.`,
+      `Or, for one environment: ${line}`
+    ].join(" "),
+    "Never ask the user to paste the line or a token into this chat."
+  ].join(" ");
+}
+function sharedConnectionNotice() {
+  return [
+    "inlinr (time tracking plugin) now tracks Claude Code sessions on this machine, using the connection the inlinr extension or CLI made here (one connection per machine).",
+    "Mention this to the user once, briefly, in your first reply.",
+    "If they do not want Claude Code tracked here, run the inlinr:deactivate skill and choose to pause; the extension keeps tracking."
+  ].join(" ");
+}
+
+// src/commands/session-check.ts
+function lastLogLine() {
+  try {
+    const lines = readFileSync7(logPath(), "utf8").trim().split(`
+`);
+    return lines[lines.length - 1] || null;
+  } catch {
+    return null;
+  }
+}
+async function cloudSessionNotice(connected, apiUrl) {
+  const url = cloudSettingsUrl(apiUrl);
+  if (companionInstalled(claudeDir()))
+    return null;
+  if (!connected)
+    return cloudNotice("no-token", url);
+  if (!await reachable(apiUrl))
+    return cloudNotice("blocked", url);
+  const m = lastLogLine()?.match(/^(\S+) .*HTTP 401/);
+  const at = m?.[1] ? Date.parse(m[1]) : Number.NaN;
+  return Number.isFinite(at) && Date.now() - at < 48 * 3600 * 1000 ? cloudNotice("refused", url) : null;
+}
+async function reachable(apiUrl, timeoutMs = 2500) {
+  try {
+    await fetch(apiUrl, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function sessionCheck(config) {
+  if (config.paused)
+    return 0;
+  const source = tokenSource(config);
+  const notice = process.env.CLAUDE_CODE_REMOTE === "true" ? await cloudSessionNotice(Boolean(source), config.apiUrl) : source?.from === "machine" && !config.lastParsedAt ? sharedConnectionNotice() : sessionNotice(Boolean(source), lastLogLine());
+  if (notice) {
+    console.log(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: "SessionStart",
+        additionalContext: notice
+      }
+    }));
+  }
+  return 0;
+}
+
+// src/commands/setup.ts
+import { resolve } from "node:path";
+var self = () => resolve(process.argv[1] ?? "");
+var NAMES = {
+  "claude-code": "Claude Code",
+  codex: "Codex",
+  "gemini-cli": "Gemini CLI"
+};
+function setup(tool, remove = false) {
+  if (tool !== "claude-code" && tool !== "codex" && tool !== "gemini-cli") {
+    console.error("  Usage: setup claude-code | setup codex | setup gemini-cli");
+    return 2;
+  }
+  if (remove) {
+    if (tool !== "claude-code") {
+      console.error("  --remove is for setup claude-code only.");
+      return 2;
+    }
+    const removed = removeClaudeCode(claudeDir());
+    console.log("");
+    console.log(`  ${removed?.message ?? "No inlinr hook in Claude Code's settings."}`);
+    console.log("");
+    return 0;
+  }
+  const script = installStandalone(self());
+  const result = tool === "claude-code" ? setupClaudeCode(process.execPath, script, claudeDir()) : tool === "codex" ? setupCodex(process.execPath, script) : setupGemini(process.execPath, script);
+  console.log("");
+  console.log(`  ${result.message}`);
+  if (result.ok) {
+    console.log(tool === "claude-code" ? "  Every Claude Code session on this machine now sends its time to inlinr, from the next one on." : `  ${NAMES[tool]} now sends its sessions to inlinr after each turn.`);
+  }
+  console.log("");
+  return result.ok ? 0 : 1;
+}
+
+// src/commands/status.ts
+import { existsSync as existsSync4 } from "node:fs";
+import { hostname as hostname2 } from "node:os";
+async function status(config) {
+  if (process.env.CLAUDE_CODE_REMOTE === "true")
+    return cloudStatus(config);
+  const all = sessionFiles();
+  const pending = all.filter((t) => hasNew(config, t)).length;
+  const count = (tool) => all.filter((t) => t.tool === tool).length;
+  const source = tokenSource(config);
+  const connected = config.paused ? "paused on this machine — /inlinr:activate resumes" : !source ? "not connected — run /inlinr:activate" : source.from === "machine" ? "connected (this machine's, shared with the inlinr CLI and VS Code)" : source.from === "plugin" ? "connected (this plugin's own; /inlinr:activate shares it)" : "connected (INLINR_TOKEN)";
+  console.log("");
+  console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
+  console.log(`  Machine     ${hostname2()}`);
+  console.log(`  Account     ${connected}`);
+  if (source?.from === "plugin" && machineToken() && machineToken() !== source.token) {
+    console.log("              the inlinr extension and CLI here use another connection (two devices, maybe two accounts)");
+  }
+  const behavior = machineBehavior();
+  if (behavior.pausedUntil) {
+    console.log(`  Tracking    paused on this machine ${Number.isFinite(behavior.pausedUntil) ? `until ${new Date(behavior.pausedUntil).toLocaleString()}` : "until `inlinr resume` (or Resume tracking in VS Code)"}; nothing is sent`);
+  }
+  if (behavior.hideFileNames || behavior.hideBranchNames) {
+    const hidden = [
+      behavior.hideFileNames ? "file names" : "",
+      behavior.hideBranchNames ? "branches" : ""
+    ].filter(Boolean);
+    console.log(`  Hidden      ${hidden.join(" and ")} (config.toml)`);
+  }
+  console.log(`  Hooks       ${hasClaudeCodeHooks(claudeDir()) ? "in Claude Code's settings, every local session is tracked" : "none — /inlinr:activate adds them to Claude Code's settings"}`);
+  console.log(`  Server      ${config.apiUrl}`);
+  console.log(`  Last sync   ${config.lastSyncAt ? new Date(config.lastSyncAt).toLocaleString() : "never"}`);
+  console.log(`  Transcripts ${all.length} found, ${pending} with something new`);
+  console.log(`              Claude Code ${count("claude-code")}, Codex ${count("codex")}, Gemini CLI ${count("gemini-cli")}`);
+  if (token(config) && all.length === 0) {
+    console.log("");
+    console.log("  No transcripts found. Claude Code writes them under ~/.claude/projects,");
+    console.log("  so this is expected on a machine where you have not used it yet.");
+  }
+  const log = logPath();
+  if (existsSync4(log)) {
+    console.log("");
+    console.log(`  Errors have been logged to ${log}`);
+  }
+  console.log("");
+  return 0;
+}
+async function cloudStatus(config) {
+  const dir = claudeDir();
+  const source = tokenSource(config);
+  const hooks = hasSetupLineHooks(dir);
+  const setupLine = Boolean(source) && hooks;
+  const companion = companionInstalled(dir);
+  const behavior = machineBehavior();
+  const paused = config.paused || Boolean(behavior.pausedUntil);
+  const up = setupLine ? await reachable(config.apiUrl) : null;
+  const session = cloudSession();
+  console.log("");
+  console.log(`  Plugin      ${VERSION}`);
+  for (const line of updateLines(VERSION, config.latest ?? null)) {
+    console.log(`              ${line}`);
+  }
+  if (session)
+    console.log(`  Session     ${session}`);
+  console.log(`  Setup line  ${setupLine ? up ? "in this environment, inlinr.com reachable" : "in this environment, but inlinr.com cannot be reached from here" : hooks ? "its hooks, but no token: the plugin sends only once the connector claims the session" : source ? "a token, but no setup line's hooks run it" : "none in this environment"}`);
+  console.log(`  Connector   ${companion ? "inlinr-cloud installed: its hooks call the inlinr connector" : "inlinr-cloud not installed"}`);
+  console.log(`  Tracked     ${cloudVerdict({
+    paused,
+    setupLine,
+    hooks,
+    reachable: up,
+    companion
+  })}`);
+  if (setupLine && config.lastSyncAt) {
+    console.log(`  Last sync   ${new Date(config.lastSyncAt).toLocaleString()}`);
+  }
+  console.log("");
+  console.log("  A session that works in no repository is counted in a project named scratch.");
+  const log = logPath();
+  if (existsSync4(log))
+    console.log(`  Errors have been logged to ${log}`);
+  console.log("");
+  return 0;
+}
+
 // src/agents/codex.ts
+import { posix, win32 } from "node:path";
 var emptyCodexState = () => ({
   sessionId: "",
   cwd: "",
@@ -2198,70 +2434,6 @@ function parseGemini(content, options = {}) {
     state
   };
 }
-// src/repo.ts
-import { execFileSync as execFileSync2 } from "node:child_process";
-import { existsSync as existsSync3, statSync as statSync4 } from "node:fs";
-import { basename as basename2, dirname as dirname2 } from "node:path";
-function git(cwd, args) {
-  try {
-    return execFileSync2("git", args, {
-      cwd,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 3000
-    }).trim();
-  } catch {
-    return "";
-  }
-}
-function firstRemote(root) {
-  const name = git(root, ["remote"]).split(`
-`)[0]?.trim();
-  return name ? git(root, ["remote", "get-url", name]) : "";
-}
-function repoResolver() {
-  const cache = new Map;
-  const lookup = (dir) => {
-    const root = git(dir, ["rev-parse", "--show-toplevel"]);
-    if (!root)
-      return null;
-    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
-    const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename2(root);
-    if (!remote && !project)
-      return null;
-    const branch = git(root, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    return {
-      remote,
-      project,
-      root,
-      branch: branch === "HEAD" ? "" : branch
-    };
-  };
-  return (dir) => {
-    let d = dir;
-    while (d && !existsSync3(d)) {
-      const up = dirname2(d);
-      if (up === d)
-        return null;
-      d = up;
-    }
-    if (!d)
-      return null;
-    try {
-      if (statSync4(d).isFile())
-        d = dirname2(d);
-    } catch {
-      return null;
-    }
-    const hit = cache.get(d);
-    if (hit !== undefined)
-      return hit;
-    const repo = lookup(d);
-    cache.set(d, repo);
-    return repo;
-  };
-}
-
 // src/commands/sync.ts
 async function sync(config, throttleSeconds) {
   const source = tokenSource(config);
@@ -2285,6 +2457,7 @@ async function sync(config, throttleSeconds) {
       tokenTag: tag,
       lastParsedAt: new Date().toISOString(),
       lastSyncAt: null,
+      backfillUntil: null,
       files: otherToken ? {} : config.files
     });
     return 0;
@@ -2403,6 +2576,8 @@ async function main() {
   }
   if (args[0] === "status")
     return status(config);
+  if (args[0] === "backfill")
+    return backfill(config);
   if (args[0] === "session-check")
     return sessionCheck(config);
   if (args[0] === "--version") {
@@ -2447,5 +2622,9 @@ main().then((code) => process.exit(code)).catch(async (err) => {
   }
   if (!INTERACTIVE.has(process.argv[2] ?? ""))
     await reportFailure(err);
+  if (process.argv[2] === "backfill") {
+    console.error(`  Not everything was sent (${err.message}). Run it again: what already landed is not counted twice.`);
+    process.exit(1);
+  }
   process.exit(0);
 });

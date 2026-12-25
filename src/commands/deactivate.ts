@@ -51,7 +51,14 @@ export async function deactivate(
   }
 
   if (mode === "pause") {
-    save({ ...config, paused: true, lastParsedAt: null, files: {} });
+    // What came before the pause is not sent later by a backfill either.
+    save({
+      ...config,
+      paused: true,
+      lastParsedAt: null,
+      backfillUntil: null,
+      files: {},
+    });
     console.log(
       "  Paused. Claude Code, Codex and Gemini CLI are no longer tracked on this machine; /inlinr:activate resumes from that moment.",
     );
@@ -76,6 +83,8 @@ export async function deactivate(
       paused: false,
       lastParsedAt: null,
       lastSyncAt: null,
+      // Nor once disconnected.
+      backfillUntil: null,
       files: {},
     },
     "set",

@@ -115,6 +115,8 @@ const n = (v: unknown): number =>
 export type ParseOptions = {
   /** Skip entries at or before this instant. */
   since?: Date | null;
+  /** Skip entries after this instant (a backfill stops where tracking began). */
+  until?: Date | null;
   /** The last message of the previous read of this file. */
   carry?: Carry | null;
   /**
@@ -138,6 +140,7 @@ export function parseTranscript(
   options: ParseOptions = {},
 ): Session | null {
   const sinceMs = options.since ? options.since.getTime() : null;
+  const untilMs = options.until ? options.until.getTime() : null;
 
   let id = "";
   let cwd = "";
@@ -182,6 +185,7 @@ export function parseTranscript(
     if (typeof entry.cwd === "string" && entry.cwd) cwd = entry.cwd;
 
     if (sinceMs !== null && ts <= sinceMs) continue;
+    if (untilMs !== null && ts > untilMs) continue;
 
     const message = entry.message as
       | { id?: unknown; model?: unknown; usage?: Usage }

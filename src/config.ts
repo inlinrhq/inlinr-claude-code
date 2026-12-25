@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
 import {
   closeSync,
+  existsSync,
   mkdirSync,
   openSync,
   readFileSync,
   renameSync,
   statSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -78,6 +80,14 @@ export type Config = {
    * the running version is older.
    */
   latest?: Latest | null;
+  /**
+   * ISO. Set only when this plugin starts tracking a machine it never
+   * tracked (no `claude-code.json` yet): the instant `backfill` may reach
+   * back from. Cleared once the backfill ran, and by a pause, a sign-out or
+   * another account, so the past of an earlier connection is never sent.
+   * A file from before 0.12 has none: an upgraded machine is not offered it.
+   */
+  backfillUntil?: string | null;
   files: Record<string, FileState>;
 };
 
@@ -127,6 +137,11 @@ export function configDir(): string {
 
 const configPath = () => join(configDir(), "claude-code.json");
 
+/** Whether this plugin ever wrote its state on this machine. */
+export function hasConfigFile(): boolean {
+  return existsSync(configPath());
+}
+
 export function load(): Config {
   try {
     const raw = JSON.parse(
@@ -150,6 +165,8 @@ export function load(): Config {
           ? raw.paused
           : !deviceToken && !lastParsedAt,
       latest: readLatest(raw),
+      backfillUntil:
+        typeof raw.backfillUntil === "string" ? raw.backfillUntil : null,
       files: raw.files && typeof raw.files === "object" ? raw.files : {},
     };
   } catch {
@@ -466,4 +483,17 @@ export function acquireSyncLock(now = Date.now()): (() => void) | null {
     }
   }
   return null;
+}
+
+/**
+ * Keeps a held lock from looking stale: a backfill holds it longer than a
+ * sync, and a sync that thought it abandoned would run beside it.
+ */
+export function touchSyncLock(): void {
+  const now = new Date();
+  try {
+    utimesSync(join(configDir(), "claude-code.lock"), now, now);
+  } catch {
+    // Gone: the next acquire starts over.
+  }
 }
