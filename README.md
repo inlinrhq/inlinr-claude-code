@@ -339,7 +339,10 @@ is that a beat exists for every stretch of real work:
   too. When only file edits produced beats, twenty minutes of investigation
   before a one-line fix came out as nothing.
 - **One file beat per file per two minutes** the assistant edited, carrying how
-  many lines it added and removed.
+  many lines it added and removed: the changed lines alone, all of a new file,
+  and the cells' own lines for a notebook. A file the assistant changes through
+  a shell command (`sed`, a script, a formatter) gives time but no lines: the
+  transcript does not say which.
 - **Subagents count.** Their transcripts sit in their own files, and those are
   read too.
 

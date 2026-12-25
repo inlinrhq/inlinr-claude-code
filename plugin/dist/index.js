@@ -1494,16 +1494,11 @@ function parseTranscript(content, options = {}) {
         seen.set(key, next);
       carry = key ? { id: key, ...next } : null;
     }
-    if (result && typeof result.filePath === "string" && result.filePath) {
-      const patch = Array.isArray(result.structuredPatch) ? result.structuredPatch : [];
-      let added = 0;
-      let removed = 0;
-      for (const hunk of patch) {
-        added += n(hunk.newLines);
-        removed += n(hunk.oldLines);
-      }
+    const path = editedPath(result);
+    if (result && path) {
+      const { added, removed } = editedLines(result);
       edits.push({
-        path: result.filePath,
+        path,
         timestamp: at,
         lineChanges: added - removed,
         linesAdded: added,
@@ -1526,6 +1521,94 @@ function parseTranscript(content, options = {}) {
     lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
     carry
   };
+}
+function editedPath(result) {
+  if (!result || result.staged === true)
+    return null;
+  if (typeof result.filePath === "string" && result.filePath)
+    return result.filePath;
+  return typeof result.notebook_path === "string" && result.notebook_path && !result.error ? result.notebook_path : null;
+}
+var textLines = (text) => {
+  const lines = text.split(`
+`);
+  if (lines[lines.length - 1] === "")
+    lines.pop();
+  return lines;
+};
+function editedLines(result) {
+  if (typeof result.notebook_path === "string")
+    return notebookLines(result);
+  if (result.type === "create" && typeof result.content === "string")
+    return { added: textLines(result.content).length, removed: 0 };
+  let added = 0;
+  let removed = 0;
+  for (const hunk of Array.isArray(result.structuredPatch) ? result.structuredPatch : []) {
+    if (!Array.isArray(hunk?.lines))
+      continue;
+    for (const line of hunk.lines) {
+      if (typeof line !== "string")
+        continue;
+      if (line.startsWith("+"))
+        added++;
+      else if (line.startsWith("-"))
+        removed++;
+    }
+  }
+  return { added, removed };
+}
+function cellLines(notebook) {
+  if (typeof notebook !== "string")
+    return null;
+  try {
+    const cells = JSON.parse(notebook).cells;
+    if (!Array.isArray(cells))
+      return null;
+    return cells.flatMap((cell) => {
+      const source = cell?.source;
+      return textLines(Array.isArray(source) ? source.join("") : String(source ?? ""));
+    });
+  } catch {
+    return null;
+  }
+}
+function notebookLines(result) {
+  const before = cellLines(result.original_file);
+  const after = cellLines(result.updated_file);
+  if (before && after)
+    return changedLines(before, after);
+  const { edit_mode: mode, old_source: old, new_source: source } = result;
+  const text = (v) => typeof v === "string" ? textLines(v) : [];
+  if (mode === "insert")
+    return changedLines([], text(source));
+  if (typeof old !== "string")
+    return { added: 0, removed: 0 };
+  return changedLines(text(old), mode === "delete" ? [] : text(source));
+}
+var MAX_DIFF_CELLS = 4000000;
+function changedLines(before, after) {
+  let start = 0;
+  let a = before.length;
+  let b = after.length;
+  while (start < a && start < b && before[start] === after[start])
+    start++;
+  while (a > start && b > start && before[a - 1] === after[b - 1]) {
+    a--;
+    b--;
+  }
+  const old = before.slice(start, a);
+  const now = after.slice(start, b);
+  let kept = new Array(now.length + 1).fill(0);
+  if (old.length * now.length <= MAX_DIFF_CELLS) {
+    for (const line of old) {
+      const next = [0];
+      for (let i = 0;i < now.length; i++)
+        next.push(line === now[i] ? (kept[i] ?? 0) + 1 : Math.max(next[i] ?? 0, kept[i + 1] ?? 0));
+      kept = next;
+    }
+  }
+  const same = kept[now.length] ?? 0;
+  return { added: now.length - same, removed: old.length - same };
 }
 var MAX_PATHS = 8;
 var SHELL_PATH = /(?:^|[\s'"=:(])((?:\/|[A-Za-z]:[\\/])[^\s'"`;|&<>()$*?]+)/g;
