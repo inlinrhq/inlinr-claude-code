@@ -984,7 +984,7 @@ function hideNames(beats, hide) {
 }
 var MAX_BATCH = 1000;
 async function sendHeartbeats(apiUrl, as, beats) {
-  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : "token" in as ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
+  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : ("token" in as) ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
   let accepted = 0;
   let latest = null;
   for (let i = 0;i < beats.length; i += MAX_BATCH) {
@@ -1260,7 +1260,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.11.1";
+var VERSION = "0.11.3";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
@@ -1668,16 +1668,11 @@ function parseTranscript(content, options = {}) {
         seen.set(key, next);
       carry = key ? { id: key, ...next } : null;
     }
-    if (result && typeof result.filePath === "string" && result.filePath) {
-      const patch = Array.isArray(result.structuredPatch) ? result.structuredPatch : [];
-      let added = 0;
-      let removed = 0;
-      for (const hunk of patch) {
-        added += n(hunk.newLines);
-        removed += n(hunk.oldLines);
-      }
+    const path = editedPath(result);
+    if (result && path) {
+      const { added, removed } = editedLines(result);
       edits.push({
-        path: result.filePath,
+        path,
         timestamp: at,
         lineChanges: added - removed,
         linesAdded: added,
@@ -1699,6 +1694,73 @@ function parseTranscript(content, options = {}) {
     firstSeen: firstSeen === null ? null : new Date(firstSeen).toISOString(),
     lastSeen: lastSeen === null ? null : new Date(lastSeen).toISOString(),
     carry
+  };
+}
+function editedPath(result) {
+  if (!result)
+    return null;
+  if (typeof result.filePath === "string" && result.filePath)
+    return result.filePath;
+  return typeof result.notebook_path === "string" && result.notebook_path && !result.error ? result.notebook_path : null;
+}
+var textLines = (text) => {
+  const lines = text.split(`
+`);
+  if (lines[lines.length - 1] === "")
+    lines.pop();
+  return lines;
+};
+function editedLines(result) {
+  if (typeof result.notebook_path === "string")
+    return notebookLines(result.original_file, result.updated_file);
+  if (result.type === "create" && typeof result.content === "string")
+    return { added: textLines(result.content).length, removed: 0 };
+  let added = 0;
+  let removed = 0;
+  for (const hunk of Array.isArray(result.structuredPatch) ? result.structuredPatch : []) {
+    if (!Array.isArray(hunk?.lines))
+      continue;
+    for (const line of hunk.lines) {
+      if (typeof line !== "string")
+        continue;
+      if (line.startsWith("+"))
+        added++;
+      else if (line.startsWith("-"))
+        removed++;
+    }
+  }
+  return { added, removed };
+}
+function cellLines(notebook) {
+  if (typeof notebook !== "string")
+    return null;
+  try {
+    const cells = JSON.parse(notebook).cells;
+    if (!Array.isArray(cells))
+      return null;
+    return cells.flatMap((cell) => {
+      const source = cell?.source;
+      return textLines(Array.isArray(source) ? source.join("") : String(source ?? ""));
+    });
+  } catch {
+    return null;
+  }
+}
+function notebookLines(before, after) {
+  const a = cellLines(before);
+  const b = cellLines(after);
+  if (!a || !b)
+    return { added: 0, removed: 0 };
+  const shorter = Math.min(a.length, b.length);
+  let start = 0;
+  while (start < shorter && a[start] === b[start])
+    start++;
+  let end = 0;
+  while (end < shorter - start && a[a.length - 1 - end] === b[b.length - 1 - end])
+    end++;
+  return {
+    added: b.length - start - end,
+    removed: a.length - start - end
   };
 }
 var MAX_PATHS = 8;

@@ -211,8 +211,22 @@ describe("parseTranscript", () => {
       toolUseResult: {
         filePath: "/repo/src/a.ts",
         structuredPatch: [
-          { newLines: 10, oldLines: 4 },
-          { newLines: 3, oldLines: 1 },
+          {
+            oldLines: 7,
+            newLines: 8,
+            lines: [
+              " a",
+              " b",
+              " c",
+              "-old",
+              "+new",
+              "+more",
+              " d",
+              " e",
+              " f",
+            ],
+          },
+          { oldLines: 1, newLines: 0, lines: ["-gone"] },
         ],
       },
     });
@@ -220,15 +234,64 @@ describe("parseTranscript", () => {
     expect(s?.edits).toHaveLength(1);
     expect(s?.edits[0]).toMatchObject({
       path: "/repo/src/a.ts",
-      linesAdded: 13,
-      linesRemoved: 5,
-      lineChanges: 8,
+      linesAdded: 2,
+      linesRemoved: 2,
+      lineChanges: 0,
       cwd: "/repo",
     });
   });
 
+  const edit = (toolUseResult: object) =>
+    parseTranscript(
+      line({
+        timestamp: "2026-08-01T10:00:00Z",
+        sessionId: "s1",
+        toolUseResult,
+      }),
+    )?.edits;
+
+  test("counts every line of a new file", () => {
+    const write = (content: string) =>
+      edit({
+        type: "create",
+        filePath: "/repo/new.ts",
+        content,
+        structuredPatch: [],
+      })?.[0];
+    expect(write("a\nb\n\nc\n")).toMatchObject({
+      linesAdded: 4,
+      linesRemoved: 0,
+    });
+    expect(write("a")?.linesAdded).toBe(1);
+    expect(write("")?.linesAdded).toBe(0);
+  });
+
+  test("counts the lines of the cell a notebook edit changed", () => {
+    const notebook = (...cells: string[]) =>
+      JSON.stringify({
+        cells: cells.map((source, i) => ({
+          source: source.split(/(?<=\n)/),
+          outputs: i === 0 ? ["a long output"] : [],
+        })),
+      });
+    const before = notebook("import x\n", "a = 1\nb = 2", "done()");
+    expect(
+      edit({
+        notebook_path: "/repo/n.ipynb",
+        original_file: before,
+        updated_file: notebook("import x\n", "a = 1\nb = 3\nc = 4", "done()"),
+      }),
+    ).toMatchObject([
+      { path: "/repo/n.ipynb", linesAdded: 2, linesRemoved: 1 },
+    ]);
+    // An edit the tool refused changed nothing.
+    expect(edit({ notebook_path: "/repo/n.ipynb", error: "no cell" })).toEqual(
+      [],
+    );
+  });
+
   test("records a write with no patch as an edit with no delta", () => {
-    // A new file has no hunks. Dropping it would understate files touched.
+    // Dropping it would understate files touched.
     const s = parseTranscript(
       line({
         timestamp: "2026-08-01T10:00:00Z",
