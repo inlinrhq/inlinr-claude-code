@@ -284,10 +284,43 @@ describe("parseTranscript", () => {
     ).toMatchObject([
       { path: "/repo/n.ipynb", linesAdded: 2, linesRemoved: 1 },
     ]);
+    // Two changes in one cell: the lines between them stay out.
+    expect(
+      edit({
+        notebook_path: "/repo/n.ipynb",
+        original_file: notebook("a\nb\nc\nd\ne"),
+        updated_file: notebook("A\nb\nc\nd\nE"),
+      }),
+    ).toMatchObject([{ linesAdded: 2, linesRemoved: 2 }]);
     // An edit the tool refused changed nothing.
     expect(edit({ notebook_path: "/repo/n.ipynb", error: "no cell" })).toEqual(
       [],
     );
+  });
+
+  test("counts a notebook edit from its cell when the notebook is left out", () => {
+    const cell = (over: Record<string, unknown>) =>
+      edit({ notebook_path: "/repo/n.ipynb", error: "", ...over })[0];
+    expect(
+      cell({ edit_mode: "replace", old_source: "a\nb", new_source: "a\nc\nd" }),
+    ).toMatchObject({ linesAdded: 2, linesRemoved: 1 });
+    expect(cell({ edit_mode: "insert", new_source: "a\nb" })).toMatchObject({
+      linesAdded: 2,
+      linesRemoved: 0,
+    });
+    expect(
+      cell({ edit_mode: "delete", old_source: "a\nb", new_source: "" }),
+    ).toMatchObject({ linesAdded: 0, linesRemoved: 2 });
+    expect(cell({ edit_mode: "replace", new_source: "a" })).toMatchObject({
+      linesAdded: 0,
+      linesRemoved: 0,
+    });
+  });
+
+  test("leaves out a write held for review", () => {
+    expect(
+      edit({ type: "create", filePath: "/repo/a", content: "a", staged: true }),
+    ).toEqual([]);
   });
 
   test("records a write with no patch as an edit with no delta", () => {

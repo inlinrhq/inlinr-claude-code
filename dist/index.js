@@ -1697,7 +1697,7 @@ function parseTranscript(content, options = {}) {
   };
 }
 function editedPath(result) {
-  if (!result)
+  if (!result || result.staged === true)
     return null;
   if (typeof result.filePath === "string" && result.filePath)
     return result.filePath;
@@ -1712,7 +1712,7 @@ var textLines = (text) => {
 };
 function editedLines(result) {
   if (typeof result.notebook_path === "string")
-    return notebookLines(result.original_file, result.updated_file);
+    return notebookLines(result);
   if (result.type === "create" && typeof result.content === "string")
     return { added: textLines(result.content).length, removed: 0 };
   let added = 0;
@@ -1746,22 +1746,43 @@ function cellLines(notebook) {
     return null;
   }
 }
-function notebookLines(before, after) {
-  const a = cellLines(before);
-  const b = cellLines(after);
-  if (!a || !b)
+function notebookLines(result) {
+  const before = cellLines(result.original_file);
+  const after = cellLines(result.updated_file);
+  if (before && after)
+    return changedLines(before, after);
+  const { edit_mode: mode, old_source: old, new_source: source } = result;
+  const text = (v) => typeof v === "string" ? textLines(v) : [];
+  if (mode === "insert")
+    return changedLines([], text(source));
+  if (typeof old !== "string")
     return { added: 0, removed: 0 };
-  const shorter = Math.min(a.length, b.length);
+  return changedLines(text(old), mode === "delete" ? [] : text(source));
+}
+var MAX_DIFF_CELLS = 4000000;
+function changedLines(before, after) {
   let start = 0;
-  while (start < shorter && a[start] === b[start])
+  let a = before.length;
+  let b = after.length;
+  while (start < a && start < b && before[start] === after[start])
     start++;
-  let end = 0;
-  while (end < shorter - start && a[a.length - 1 - end] === b[b.length - 1 - end])
-    end++;
-  return {
-    added: b.length - start - end,
-    removed: a.length - start - end
-  };
+  while (a > start && b > start && before[a - 1] === after[b - 1]) {
+    a--;
+    b--;
+  }
+  const old = before.slice(start, a);
+  const now = after.slice(start, b);
+  let kept = new Array(now.length + 1).fill(0);
+  if (old.length * now.length <= MAX_DIFF_CELLS) {
+    for (const line of old) {
+      const next = [0];
+      for (let i = 0;i < now.length; i++)
+        next.push(line === now[i] ? (kept[i] ?? 0) + 1 : Math.max(next[i] ?? 0, kept[i + 1] ?? 0));
+      kept = next;
+    }
+  }
+  const same = kept[now.length] ?? 0;
+  return { added: now.length - same, removed: old.length - same };
 }
 var MAX_PATHS = 8;
 var SHELL_PATH = /(?:^|[\s'"=:(])((?:\/|[A-Za-z]:[\\/])[^\s'"`;|&<>()$*?]+)/g;
