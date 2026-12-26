@@ -190,7 +190,7 @@ describe("inlinr-cloud", () => {
     }
   });
 
-  test("never holds a tool call back", () => {
+  test("never refuses a tool call, and waits 3 seconds at most", () => {
     for (const hook of events.PreToolUse.flatMap((g) => g.hooks)) {
       expect(hook.onFailure).toBe("continue");
       expect(hook.timeout).toBeLessThanOrEqual(3);
