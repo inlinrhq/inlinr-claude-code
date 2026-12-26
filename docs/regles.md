@@ -24,24 +24,16 @@ code, commentaires, README et textes du plugin en anglais.
   conteneur cloud signe « Claude » par défaut : le hook `SessionStart` de
   `.claude/settings.json` règle l'identité et copie `.githooks/` dans
   `.git/hooks/`, dans le cloud seulement. Sur un PC, une fois par clone : les
-  deux `git config`, puis `cp .githooks/* .git/hooks/`. Les squash faits par
-  GitHub prennent l'adresse du compte : tant que « Keep my email addresses
-  private » n'est pas coché dans les réglages GitHub de Thibault (son geste),
-  ils portent son adresse Gmail. Relevé du 24/11 : c'est le cas de tous les
-  derniers commits de `main` de ce dépôt public ; ceux des PR portent bien la
-  noreply.
+  deux `git config`, puis `cp .githooks/* .git/hooks/`.
 - `.githooks/commit-msg` refuse une ligne d'attribution dans un message ;
   l'étape « No attribution » de la CI relit les commits de la PR et refuse une
   branche `claude/`, mais ne lit ni le titre ni le corps de la PR (écart
   au 24/11 : emblem.run et Koleko les lisent quand la PR passe prête).
   Pas de hook `pre-push` ici : `main` étant en production, tout passe par une
-  PR. Écart au 24/11 : rien ne l'impose, `main` n'est pas protégée.
+  PR, ce que le ruleset impose.
 - Une branche par ticket : le `gitBranchName` de Linear, sans le changer (on
   renomme le ticket avant), partie du dernier `origin/main`. Jamais de push
   forcé sur `main`, jamais de réécriture d'une branche partagée.
-- Une branche fusionnée est supprimée : « Automatically delete head
-  branches » coché dans les réglages du dépôt, un geste de Thibault. Relevé
-  du 24/11 : 46 branches fusionnées restaient dans les cinq dépôts d'Inlinr.
 - Commits en Conventional Commits, en anglais : `type(scope): summary`
   (impératif, minuscules, sans point, 72 caractères au plus), le pourquoi en
   dessous, puis `Refs: THI-NN`. Types : feat, fix, perf, refactor, docs, test,
@@ -57,15 +49,15 @@ code, commentaires, README et textes du plugin en anglais.
    vérifiable, mesure après sortie, ce qu'il faudra publier.
 2. Branche, PR **en brouillon** dès le premier push : le travail et les
    relectures s'y font. Elle passe prête **une seule fois**, à la fin.
-3. Les contrôles de `ci.yml` passent dans la session avant chaque push :
+3. Avant un push, les contrôles de ce qui a changé ; tous ceux de `ci.yml`,
+   une fois, avant de passer la PR prête :
    `node scripts/check-version.mjs`, `bunx tsc --noEmit`, `bun test`,
    `bunx @biomejs/biome@2.5.6 ci .`, et pour un changement de `src/`,
    `bun run build` puis `git diff --exit-code -- dist/ plugin/dist/ cloud/dist/` une fois
    le bundle commité.
 4. Deux relectures indépendantes (plus bas), chaque remarque corrigée ou
-   répondue dans le corps. Une seule suffit pour une PR de moins de 200 lignes
-   changées qui ne touche ni à la sécurité ni à ce qui quitte la machine, et
-   pour une PR de docs seules.
+   répondue dans le corps, quelle que soit la taille de la PR ; ce qui n'en
+   demande aucune est dans `socle:rules` (relecture).
 5. Merge en squash quand la CI est verte, sans conflit ni remarque ouverte,
    sous une seule forme : en titre, celui de la PR suivi de son numéro
    (`type(scope): summary (THI-NN) (#N)`) ; en message, son Summary en
@@ -81,27 +73,23 @@ hors le numéro de PR que le squash ajoute ; il devient le commit sur `main`.
 Corps : [.github/pull_request_template.md](../.github/pull_request_template.md).
 Verification dit ce qui a tourné, ce que ça a donné et ce que les relectures
 ont changé. Deployment dit « none », ou la sortie : la version, et si
-inlinr-web doit sortir avant. Le corps s'écrit avec `update_diff` du connecteur Linear : `gh api` remet le pied d'attribution (`socle:traps`).
+inlinr-web doit sortir avant. Le corps s'écrit avec `UpdatePullRequest` du connecteur Linear : `gh api` remet le pied d'attribution (`socle:traps`).
 
-`main` est protégée là où un merge livre : PR obligatoire, squash seul,
-contrôle de CI requis (modèle : `.github/rulesets/main.json` de Koleko).
-Au 24/11, ce dépôt ne l'a pas,
-alors qu'un merge sur `main` part chez les utilisateurs.
-Les réglages du dépôt prennent le titre et le message de squash de la PR,
-suppriment la branche au merge et coupent le commit de fusion et le rebase.
-Ce sont des réglages de Thibault : une session ne les change pas elle-même.
+`main` est tenue par le ruleset GitHub `main` (depuis le 09/12) : PR
+obligatoire, squash seul, contrôle `check` requis. Les réglages du dépôt et qui
+les change : `socle:rules`, github.
 
 ## Relecture
 
 Les relecteurs sont les agents de `.claude/agents/` : ils n'ont pas écrit le
 changement et reçoivent le numéro de PR, le ticket et le diff, **jamais le
-récit de l'auteur**. Quand un seul suffit, c'est le premier de la ligne.
+récit de l'auteur**.
 
 | La PR touche | Relecteurs |
 |---|---|
 | Lecture des transcriptions et des sessions, synchro, commandes, positions de lecture | code, deux fois : justesse et cas limites, puis charge (durée d'une synchro dans un hook, taille des fichiers lus, lots envoyés) |
 | Workflow, hooks écrits sur la machine (`setup`), jeton et `config.toml`, `plugin/` et ses manifestes, ce qui quitte la machine | code + ops |
-| Docs ou outillage seuls | code, une fois (étape 4 du cycle) : les faits et commandes, et l'effet sur les autres règles |
+| Docs ou outillage seuls | code, deux fois : les faits et commandes, puis l'effet sur les autres règles |
 
 - **Code** : justesse (vide, null, cas limites, deux synchros en même temps,
   une ligne coupée, un total de tokens compté deux fois) ; rien de lu ni
@@ -133,9 +121,9 @@ d'inlinr.com ; un contrôle contourné (règle désactivée, test sauté).
   en relecture devient un contrôle, pas une phrase de plus dans le CLAUDE.md.
 - Un module par sujet dans `src/`, son test à côté, un dossier dès trois
   modules (`commands/`, `agents/`).
-- Dépendances à leur dernière version stable, vérifiées une fois par mois et
-  tout de suite pour une faille. Pas de bot de mise à jour.
-  La passe se fait depuis inlinr-web, avec sa skill `deps`
+- Dépendances : la règle est commune (`socle:rules`, qualité,
+  « Dependencies »).
+  La passe mensuelle se fait depuis inlinr-web, avec sa skill `deps`
   (`.claude/skills/deps`, section « The plugins ») : ce dépôt n'en a pas de
   copie (tranché le 02/12, Thibault peut le rouvrir).
 - Une règle ou un contrat qui change met à jour, dans la même PR, le CLAUDE.md
@@ -166,6 +154,8 @@ Aucun contrôle ne tient ces règles ici : elles se vérifient en relecture.
   par leur commit, la version de bun ou de Go, les outils de publication par
   le lockfile. Sans objet ici tant qu'aucun
   workflow ne tient de jeton de publication : la sortie est un merge.
+- Écart au 26/12 : `ci.yml` prend `bun-version: latest`, à figer à la
+  prochaine passe de dépendances.
 - Il n'y a ni workflow de release ni tag : **un merge sur `main` est la
   sortie**. La place de marché sert `plugin/` de `main` (`autoUpdate`), et les
   hooks de dépôt d'avant la 0.8.1 téléchargent `dist/index.js` de `main`.
