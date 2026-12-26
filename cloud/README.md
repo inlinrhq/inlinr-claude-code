@@ -31,7 +31,13 @@ session on 1/12/2026: refused by the network, "not connected").
 Its hooks (`mcp_tool`) call the connector's `record_activity`: on each
 prompt and when Claude stops, with the session id and its folder, and after
 each Edit, Write or MultiEdit, with the file's path, its GitHub repository and
-its line counts against the last commit, as Claude Code gives them. claude.ai
+its line counts against the last commit, as Claude Code gives them. Before
+each of these edits, a `PreToolUse` hook sends the path alone: in some
+threads of a Claude project Claude Code only serves the tools
+(`CLAUDE_CODE_MCP_SERVE_CHILD=1`), the hooks on a prompt, after an edit and
+at the stop never reach the connector, and `PreToolUse` is the one moment
+known to run there. It is `"onFailure": "continue"`, so that a connector
+that is slow or missing never holds an edit back. claude.ai
 makes the call, not the container, so the session is tracked even when its
 environment's network access does not allow inlinr.com. Never the file's
 content.

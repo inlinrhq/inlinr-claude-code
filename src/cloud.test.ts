@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -161,5 +161,39 @@ describe("cloudVerdict", () => {
         companion: false,
       }),
     ).toContain("its token is not");
+  });
+});
+
+describe("inlinr-cloud", () => {
+  const read = (path: string) =>
+    JSON.parse(readFileSync(join(import.meta.dir, "..", path), "utf8"));
+  type Hook = {
+    type: string;
+    onFailure?: string;
+    timeout: number;
+    input: { plugin: string };
+  };
+  const events: Record<string, { hooks: Hook[] }[]> = read(
+    "cloud/hooks/hooks.json",
+  ).hooks;
+
+  test("names one version everywhere", () => {
+    const { version } = read("cloud/.claude-plugin/plugin.json");
+    const listed = read(".claude-plugin/marketplace.json").plugins.find(
+      (p: { name: string }) => p.name === "inlinr-cloud",
+    );
+    expect(listed.version).toBe(version);
+    for (const hook of Object.values(events).flatMap((groups) =>
+      groups.flatMap((g) => g.hooks),
+    )) {
+      expect(hook.input.plugin).toBe(`inlinr-cloud/${version}`);
+    }
+  });
+
+  test("never holds a tool call back", () => {
+    for (const hook of events.PreToolUse.flatMap((g) => g.hooks)) {
+      expect(hook.onFailure).toBe("continue");
+      expect(hook.timeout).toBeLessThanOrEqual(3);
+    }
   });
 });
