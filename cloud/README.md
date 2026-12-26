@@ -31,17 +31,24 @@ session on 1/12/2026: refused by the network, "not connected").
 Its hooks (`mcp_tool`) call the connector's `record_activity`: on each
 prompt and when Claude stops, with the session id and its folder, and after
 each Edit, Write or MultiEdit, with the file's path, its GitHub repository and
-its line counts against the last commit, as Claude Code gives them. Since
-0.4.0, a `PreToolUse` hook also sends the path before each of these edits,
-as a trial: in some threads of a Claude project Claude Code only serves the
-tools (`CLAUDE_CODE_MCP_SERVE_CHILD=1`), and the hooks on a prompt, after an
-edit and at the stop never reach the connector there. `PreToolUse` runs
-there for `command` hooks; whether an `mcp_tool` one does is what the trial
-says. It can delay an edit by 3 seconds at most and never refuses one
-(`"onFailure": "continue"`). An edit refused afterwards is still sent. claude.ai
+its line counts against the last commit, as Claude Code gives them. claude.ai
 makes the call, not the container, so the session is tracked even when its
 environment's network access does not allow inlinr.com. Never the file's
 content.
+
+Two `command` hooks run `dist/thread.js` (from `src/cloud-thread.ts`) in the
+threads where Claude Code only serves the tools
+(`CLAUDE_CODE_MCP_SERVE_CHILD=1`), and nowhere else. There only `command`
+hooks run, at `SessionStart` and `PreToolUse`: an `mcp_tool` one before an
+edit was tried in 0.4.0 and never reached the connector (checked on
+26/12/2026, in a thread opened with it). At the start, the first prints a
+line asking Claude to call the connector's `claim_session`: once an hour
+at most until inlinr.com takes a beat, then 20 hours after that ask. Before a tool, the second sends the
+repository, its branch and an edited file's path, once a minute at most each,
+from a detached process so the tool never waits for the network. No token, and
+one written in a remote's address is taken out:
+inlinr.com takes the beats of a claimed session by its id. The environment
+must allow inlinr.com. An edit refused afterwards is still sent.
 
 When inlinr.com's setup line also runs in the environment (its network must
 allow inlinr.com), it sends the session's own beats (tokens, model, branch
@@ -54,8 +61,8 @@ copy of these files (`src/lib/cloud/companion.ts` in inlinr-web). That copy
 has no `.mcp.json`: its hooks call a connector named `inlinr` that the person
 added on claude.ai (Settings → Connectors, a custom connector with the URL
 above). An uploaded zip never updates. Both copies call `inlinr`: a change to
-the hooks' input changes both together. They differ by `.mcp.json` and, while
-it is a trial, by the `PreToolUse` hook, which the zip does not have.
+the `mcp_tool` hooks' input changes both together. They differ by `.mcp.json`
+and by the two `command` hooks, which the zip does not have.
 
 It is a plugin of its own, apart from `inlinr`, because a hook that names a
 connector that is not there shows "MCP server '…' not connected" on every

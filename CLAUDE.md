@@ -41,6 +41,8 @@ src/sessions.ts   # every session file on the machine, what is new since the las
 src/repo.ts       # the repository (remote or folder name, branch) a directory belongs to
 src/failure.ts    # a failed hook: ~/.inlinr/claude-code.log and the error report
 src/version.ts    # VERSION
+src/cloud-thread.ts # inlinr-cloud's own bundle (cloud/dist/thread.js); its version is
+                  # the one in cloud/.claude-plugin/plugin.json
 src/transcript.ts # JSONL parser: edits, lines, tokens, sessions, carry-over
 src/agents/codex.ts   # Codex rollouts: apply_patch edits, token_count / token_usage_record
 src/agents/gemini.ts  # Gemini CLI sessions: messages rewritten by id, diffStat lines
@@ -59,6 +61,8 @@ cloud/            # inlinr-cloud: the connector (.mcp.json) and mcp_tool hooks c
                   # inlinr.com/inlinr-cloud.zip is inlinr-web's copy (src/lib/cloud/companion.ts),
                   # same hooks: change their input together, except `plugin`, which
                   # the upload leaves out on purpose (an upload never updates)
+                  # Its two command hooks run dist/thread.js, only where Claude
+                  # Code serves the tools alone (cloud/README.md)
 ```
 
 ## How it runs

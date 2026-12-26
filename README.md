@@ -183,13 +183,23 @@ companion plugin `inlinr-cloud`:
 server `https://inlinr.com/api/mcp`) and has `mcp_tool` hooks that call its
 `record_activity`: on each prompt and when Claude stops, and after each Edit,
 Write or MultiEdit (the file's path, its GitHub repository, its line counts;
-never its content). Before each of these edits, a hook sends the path alone, a
-trial for threads where the others do not run. claude.ai makes those calls,
-not the container, so the session is tracked even when its environment's
-network access does not allow inlinr.com, which is the default. A connector added by hand (a custom
+never its content). claude.ai makes those calls, not the container, so the
+session is tracked even when its environment's network access does not allow
+inlinr.com, which is the default. A connector added by hand (a custom
 connector named `inlinr`) is the same connector: claude.ai attaches it to
 `inlinr-cloud` instead of adding a second. The zip inlinr.com serves holds the
-same hooks without `.mcp.json` nor that trial.
+same hooks without `.mcp.json`.
+
+Some threads of a Claude project run Claude outside the container, which only
+serves its tools (`CLAUDE_CODE_MCP_SERVE_CHILD=1`), and those hooks never reach
+the connector there. Since 0.5.0, `inlinr-cloud` tracks these threads another
+way: at the start it asks Claude to link the thread to your account through the
+connector (once an hour at most until it is, then once a day), then a command run before each tool sends
+inlinr.com the repository's address, its branch and the path of an edited file, at most
+once a minute each, never a command nor a file's content. It needs an
+environment whose network allows inlinr.com, and counts no tokens, model or
+lines; an edit you refuse is still sent. Everywhere else that command does
+nothing.
 
 When the container does reach inlinr.com, this plugin also sends the
 session's own beats, with the session id in `x-inlinr-session` instead of a
