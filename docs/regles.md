@@ -63,9 +63,8 @@ code, commentaires, README et textes du plugin en anglais.
    `bun run build` puis `git diff --exit-code -- dist/ plugin/dist/ cloud/dist/` une fois
    le bundle commité.
 4. Deux relectures indépendantes (plus bas), chaque remarque corrigée ou
-   répondue dans le corps. Une seule suffit pour une PR de moins de 200 lignes
-   changées qui ne touche ni à la sécurité ni à ce qui quitte la machine, et
-   pour une PR de docs seules.
+   répondue dans le corps, quelle que soit la taille de la PR ; ce qui n'en
+   demande aucune est dans `socle:rules` (relecture).
 5. Merge en squash quand la CI est verte, sans conflit ni remarque ouverte,
    sous une seule forme : en titre, celui de la PR suivi de son numéro
    (`type(scope): summary (THI-NN) (#N)`) ; en message, son Summary en
@@ -95,13 +94,13 @@ Ce sont des réglages de Thibault : une session ne les change pas elle-même.
 
 Les relecteurs sont les agents de `.claude/agents/` : ils n'ont pas écrit le
 changement et reçoivent le numéro de PR, le ticket et le diff, **jamais le
-récit de l'auteur**. Quand un seul suffit, c'est le premier de la ligne.
+récit de l'auteur**.
 
 | La PR touche | Relecteurs |
 |---|---|
 | Lecture des transcriptions et des sessions, synchro, commandes, positions de lecture | code, deux fois : justesse et cas limites, puis charge (durée d'une synchro dans un hook, taille des fichiers lus, lots envoyés) |
 | Workflow, hooks écrits sur la machine (`setup`), jeton et `config.toml`, `plugin/` et ses manifestes, ce qui quitte la machine | code + ops |
-| Docs ou outillage seuls | code, une fois (étape 4 du cycle) : les faits et commandes, et l'effet sur les autres règles |
+| Docs ou outillage seuls | code, deux fois : les faits et commandes, puis l'effet sur les autres règles |
 
 - **Code** : justesse (vide, null, cas limites, deux synchros en même temps,
   une ligne coupée, un total de tokens compté deux fois) ; rien de lu ni
