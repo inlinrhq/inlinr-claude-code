@@ -12,7 +12,8 @@ describe("repoResolver", () => {
       const git = (...args: string[]) =>
         execFileSync("git", args, { cwd: dir, stdio: "ignore" });
       git("init", "-q");
-      git("remote", "add", "origin", "https://github.com/me/web.git");
+      // The token a clone can leave in the address stays on the machine.
+      git("remote", "add", "origin", "https://me:tok@github.com/me/web.git");
       mkdirSync(join(dir, "src"));
       writeFileSync(join(dir, "src", "a.ts"), "x");
       const resolve = repoResolver();

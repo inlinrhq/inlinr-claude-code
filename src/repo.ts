@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import type { Repo, ResolveRepo } from "./api";
+import { withoutCredentials } from "./remote";
 import { isTemporaryRoot, SCRATCH_PROJECT } from "./temporary";
 
 function git(cwd: string, args: string[]): string {
@@ -36,8 +37,9 @@ export function repoResolver(): ResolveRepo {
     // `origin` first, else the first remote — the same rule as the CLI and
     // the VS Code extension, so a fork whose only remote is `upstream` is
     // tracked here too instead of silently skipped.
-    const remote =
-      git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
+    const remote = withoutCredentials(
+      git(root, ["remote", "get-url", "origin"]) || firstRemote(root),
+    );
     // A repository with no remote (not pushed yet, or local only) goes by
     // its folder's name, or as `scratch` (which inlinr marks temporary)
     // when it sits in a temporary folder: an agent's `git init` in /tmp, a

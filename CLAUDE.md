@@ -39,6 +39,7 @@ src/index.ts      # entry: dispatches to a command, never breaks the turn on fai
 src/commands/     # one file per command: activate, cloud, deactivate, session-check, setup, status, sync
 src/sessions.ts   # every session file on the machine, what is new since the last read
 src/repo.ts       # the repository (remote or folder name, branch) a directory belongs to
+src/remote.ts     # a git remote without the user or token written in it (same rule as inlinr-web)
 src/failure.ts    # a failed hook: ~/.inlinr/claude-code.log and the error report
 src/version.ts    # VERSION
 src/cloud-thread.ts # inlinr-cloud's own bundle (cloud/dist/thread.js); its version is

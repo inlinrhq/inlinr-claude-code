@@ -388,7 +388,7 @@ writes on your machine — and from Codex's and Gemini CLI's session files:
 | Lines added / removed per edit | The code itself |
 | Input / output / cache token counts | Your prompts |
 | Model name, session id | Assistant responses |
-| Repository remote and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository, on a machine |
+| Repository remote, without a user or token written in it, and branch (the folder's name for a repository with no remote) | Anything from a folder outside any git repository, on a machine |
 | When the session was active, to the minute | |
 
 A session that stands in a folder holding several repositories (a Claude

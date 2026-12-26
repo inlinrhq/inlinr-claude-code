@@ -6,7 +6,6 @@ import {
   claimNotice,
   type ThreadState,
   toolBeat,
-  withoutCredentials,
 } from "./cloud-thread";
 
 const SID = "7f340819-9c47-5753-86be-5427af8f0e22";
@@ -47,7 +46,7 @@ describe("toolBeat", () => {
       project_git_remote: "https://github.com/o/api.git",
       branch: "main",
       editor: "claude-code",
-      plugin: "inlinr-cloud/0.5.0",
+      plugin: "inlinr-cloud/0.5.1",
       is_write: true,
       ai_tool: "claude-code",
       ai_session: SID,
@@ -123,18 +122,6 @@ test("a throttled call still says where the thread works", () => {
     NOW + 75_000,
   );
   expect(next?.entity).toBe("api");
-});
-
-test("a token in a remote never leaves the container", () => {
-  expect(withoutCredentials("https://me:tok@gitlab.com/a/b.git")).toBe(
-    "https://gitlab.com/a/b.git",
-  );
-  expect(withoutCredentials("https://github.com/a/b.git")).toBe(
-    "https://github.com/a/b.git",
-  );
-  expect(withoutCredentials("git@github.com:a/b.git")).toBe(
-    "git@github.com:a/b.git",
-  );
 });
 
 describe("claiming", () => {
