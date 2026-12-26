@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Repo } from "./api";
-import { claimNotice, type ThreadState, toolBeat } from "./cloud-thread";
+import {
+  claimAfter,
+  claimNotice,
+  type ThreadState,
+  toolBeat,
+  withoutCredentials,
+} from "./cloud-thread";
 
 const SID = "7f340819-9c47-5753-86be-5427af8f0e22";
 const NOW = 1_800_000_000_000;
@@ -77,7 +83,8 @@ describe("toolBeat", () => {
         NOW + min * 6e4,
       );
     expect(later(10)?.entity).toBe("api");
-    expect(later(40)).toBeNull();
+    // The fallback at 10 minutes does not extend the reach.
+    expect(later(20)).toBeNull();
   });
 
   test("sends a repository or a file once a minute at most", () => {
@@ -97,12 +104,56 @@ describe("toolBeat", () => {
   });
 });
 
-describe("claimNotice", () => {
-  test("asks until inlinr.com took a beat, then once the claim is old", () => {
-    expect(claimNotice(fresh(), NOW)).toContain(SID);
-    const claimed = { ...fresh(), claimedAt: NOW };
-    expect(claimNotice(claimed, NOW + 60_000)).toBeNull();
-    expect(claimNotice(claimed, NOW + 21 * 36e5)).toContain(SID);
+test("a throttled call still says where the thread works", () => {
+  const state = fresh();
+  const read = (name: string, at: number) =>
+    toolBeat(
+      call("Read", { file_path: `/home/user/${name}/a` }),
+      state,
+      resolve,
+      NOW + at,
+    );
+  read("api", 0);
+  read("web", 10_000);
+  expect(read("api", 20_000)).toBeNull();
+  const next = toolBeat(
+    call("Bash", { command: "make test" }),
+    state,
+    resolve,
+    NOW + 75_000,
+  );
+  expect(next?.entity).toBe("api");
+});
+
+test("a token in a remote never leaves the container", () => {
+  expect(withoutCredentials("https://me:tok@gitlab.com/a/b.git")).toBe(
+    "https://gitlab.com/a/b.git",
+  );
+  expect(withoutCredentials("https://github.com/a/b.git")).toBe(
+    "https://github.com/a/b.git",
+  );
+  expect(withoutCredentials("git@github.com:a/b.git")).toBe(
+    "git@github.com:a/b.git",
+  );
+});
+
+describe("claiming", () => {
+  const H = 36e5;
+  test("asks once an hour at most until a beat is taken, then once a day", () => {
+    expect(claimNotice({ session: SID }, NOW)).toContain(SID);
+    const asked = { session: SID, askedAt: NOW };
+    expect(claimNotice(asked, NOW + H / 2)).toBeNull();
+    expect(claimNotice(asked, NOW + 2 * H)).toContain(SID);
+    const claimed = claimAfter(asked, true, NOW + 60_000);
+    expect(claimNotice(claimed, NOW + 19 * H)).toBeNull();
+    expect(claimNotice(claimed, NOW + 21 * H)).toContain(SID);
+  });
+
+  test("a renewal counts from its own ask, a refusal forgets the claim", () => {
+    const old = { session: SID, claimedAt: NOW, askedAt: NOW + 21 * H };
+    const renewed = claimAfter(old, true, NOW + 21 * H + 1);
+    expect(claimNotice(renewed, NOW + 30 * H)).toBeNull();
+    expect(claimAfter(renewed, false, NOW).claimedAt).toBeUndefined();
   });
 });
 

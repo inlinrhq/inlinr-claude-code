@@ -60,7 +60,7 @@ code, commentaires, README et textes du plugin en anglais.
 3. Les contrôles de `ci.yml` passent dans la session avant chaque push :
    `node scripts/check-version.mjs`, `bunx tsc --noEmit`, `bun test`,
    `bunx @biomejs/biome@2.5.6 ci .`, et pour un changement de `src/`,
-   `bun run build` puis `git diff --exit-code -- dist/ plugin/dist/` une fois
+   `bun run build` puis `git diff --exit-code -- dist/ plugin/dist/ cloud/dist/` une fois
    le bundle commité.
 4. Deux relectures indépendantes (plus bas), chaque remarque corrigée ou
    répondue dans le corps. Une seule suffit pour une PR de moins de 200 lignes

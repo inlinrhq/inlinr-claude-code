@@ -213,6 +213,23 @@ function readMachineBehavior(text, now) {
   };
 }
 var BUSY = new Set(["EPERM", "EACCES", "EBUSY"]);
+function replaceFile(tmp, path, rename = renameSync) {
+  for (let attempt = 0;; attempt++) {
+    try {
+      rename(tmp, path);
+      return;
+    } catch (err) {
+      const code = err.code ?? "";
+      if (!BUSY.has(code) || attempt >= 7) {
+        try {
+          unlinkSync(tmp);
+        } catch {}
+        throw err;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 << Math.min(attempt, 3));
+    }
+  }
+}
 var SYNC_LOCK_STALE_MS = 5 * 60 * 1000;
 
 // src/repo.ts
@@ -319,15 +336,19 @@ function toolPaths(message) {
 // src/cloud-thread.ts
 var PLUGIN = "inlinr-cloud/0.5.0";
 var CLAIM_MS = 20 * 60 * 60 * 1000;
+var ASK_MS = 60 * 60 * 1000;
 var REACH_MS = 15 * 60 * 1000;
 var EDITS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
 var str = (v) => typeof v === "string" ? v : "";
 function claimNotice(state, now) {
   if (state.claimedAt && now - state.claimedAt < CLAIM_MS)
     return null;
+  if (state.askedAt && now - state.askedAt < ASK_MS)
+    return null;
   return [
-    "inlinr (the user's time tracker, plugin inlinr-cloud): this thread is not linked to their account yet.",
+    "inlinr (the user's time tracker, plugin inlinr-cloud): this thread is not linked to their account, or its link is about to expire.",
     `If you have the inlinr connector's claim_session tool, call it once with session_id "${state.session}"; load it first if it is deferred.`,
+    "The tool says a hook calls it: in this kind of thread no hook can, so it takes you.",
     "Without that tool, do nothing. Then carry on with the user's request."
   ].join(" ");
 }
@@ -337,10 +358,12 @@ function toolBeat(call, state, resolve, now) {
   const file = EDITS.has(str(call.tool_name)) ? str(input.file_path) || str(input.notebook_path) : "";
   const paths = toolPaths({ content: [{ type: "tool_use", input }] });
   const edited = file ? withRemote(resolve(file)) : null;
-  const repo = edited ?? ownPaths({ at: "", cwd, paths }).map((p) => withRemote(resolve(p))).find(Boolean) ?? (cwd ? withRemote(resolve(cwd)) : null) ?? (state.last && now - state.last.at < REACH_MS ? withRemote(resolve(state.last.root)) : null);
+  const named = edited ?? ownPaths({ at: "", cwd, paths }).map((p) => withRemote(resolve(p))).find(Boolean) ?? (cwd ? withRemote(resolve(cwd)) : null);
+  if (named)
+    state.last = { root: named.root, at: now };
+  const repo = named ?? (state.last && now - state.last.at < REACH_MS ? withRemote(resolve(state.last.root)) : null);
   if (!repo)
     return null;
-  state.last = { root: repo.root, at: now };
   const entity = edited ? repoPath(file, repo.root) : basename2(repo.root);
   const key = edited ? `${repo.root}
 ${entity}` : repo.root;
@@ -356,7 +379,7 @@ ${entity}` : repo.root;
     type: edited ? "file" : "app",
     time: Math.floor(now / 1000),
     category: edited ? "coding" : "ai-coding",
-    project_git_remote: repo.remote,
+    project_git_remote: withoutCredentials(repo.remote),
     ...repo.branch ? { branch: repo.branch } : {},
     editor: "claude-code",
     plugin: PLUGIN,
@@ -368,33 +391,45 @@ ${entity}` : repo.root;
 function withRemote(repo) {
   return repo?.remote ? repo : null;
 }
-var statePath = () => join2(configDir(), "cloud-thread.json");
-function readState(session) {
-  try {
-    const s = JSON.parse(readFileSync2(statePath(), "utf8"));
-    if (s.session === session && s.sent)
-      return s;
-  } catch {}
-  return { session, sent: {} };
+function withoutCredentials(remote) {
+  return remote.replace(/^(https?:\/\/)[^/]*@/i, "$1");
 }
-function writeState(state) {
+var THREAD = "cloud-thread.json";
+var CLAIM = "cloud-claim.json";
+function read(name, fresh) {
+  try {
+    const s = JSON.parse(readFileSync2(join2(configDir(), name), "utf8"));
+    if (s.session === fresh.session)
+      return { ...fresh, ...s };
+  } catch {}
+  return fresh;
+}
+function write(name, state) {
   mkdirSync2(configDir(), { recursive: true });
-  writeFileSync2(statePath(), JSON.stringify(state));
+  const path = join2(configDir(), name);
+  const tmp = `${path}.${process.pid}`;
+  writeFileSync2(tmp, JSON.stringify(state));
+  replaceFile(tmp, path);
+}
+function claimAfter(state, taken, now) {
+  const { claimedAt = 0, askedAt = 0, session } = state;
+  if (!taken)
+    return { session, ...askedAt ? { askedAt } : {} };
+  return { ...state, claimedAt: Math.max(claimedAt, askedAt) || now };
 }
 async function send(session, beat) {
+  let taken = true;
   try {
     await sendHeartbeats(load().apiUrl, { session }, [beat]);
-    const state = readState(session);
-    if (!state.claimedAt)
-      writeState({ ...state, claimedAt: Date.now() });
   } catch (err) {
-    if (err.status === 401) {
-      const { claimedAt: _, ...state } = readState(session);
-      writeState(state);
-      return;
-    }
-    throw err;
+    if (err.status !== 401)
+      throw err;
+    taken = false;
   }
+  const before = read(CLAIM, { session });
+  const after = claimAfter(before, taken, Date.now());
+  if (after.claimedAt !== before.claimedAt)
+    write(CLAIM, after);
 }
 async function main() {
   if (process.env.CLAUDE_CODE_MCP_SERVE_CHILD !== "1")
@@ -407,16 +442,20 @@ async function main() {
     return;
   const [command, arg] = process.argv.slice(2);
   if (command === "start") {
-    const text = claimNotice(readState(session), Date.now());
-    if (text)
-      console.log(text);
+    const state = read(CLAIM, { session });
+    const now = Date.now();
+    const text = claimNotice(state, now);
+    if (!text)
+      return;
+    write(CLAIM, { ...state, askedAt: now });
+    console.log(text);
   } else if (command === "tool") {
     const call = JSON.parse(readFileSync2(0, "utf8"));
-    const state = readState(session);
+    const state = read(THREAD, { session, sent: {} });
     const beat = toolBeat(call, state, repoResolver(), Date.now());
+    write(THREAD, state);
     if (!beat)
       return;
-    writeState(state);
     const [hidden] = hideNames([beat], behavior);
     spawn(process.execPath, [process.argv[1] ?? "", "send", JSON.stringify(hidden)], { detached: true, stdio: "ignore" }).unref();
   } else if (command === "send" && arg) {

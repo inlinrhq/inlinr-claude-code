@@ -179,7 +179,7 @@ companion plugin `inlinr-cloud`:
    inlinr.com: until then its hooks fail ("MCP server 'inlinr' not
    connected") and nothing is tracked.
 
-`inlinr-cloud` (0.3.0) declares the connector (`cloud/.mcp.json`, the remote
+`inlinr-cloud` declares the connector (`cloud/.mcp.json`, the remote
 server `https://inlinr.com/api/mcp`) and has `mcp_tool` hooks that call its
 `record_activity`: on each prompt and when Claude stops, and after each Edit,
 Write or MultiEdit (the file's path, its GitHub repository, its line counts;
@@ -194,11 +194,12 @@ Some threads of a Claude project run Claude outside the container, which only
 serves its tools (`CLAUDE_CODE_MCP_SERVE_CHILD=1`), and those hooks never reach
 the connector there. Since 0.5.0, `inlinr-cloud` tracks these threads another
 way: at the start it asks Claude to link the thread to your account through the
-connector (once a day at most), then a command run before each tool sends
-inlinr.com the repository, its branch and the path of an edited file, at most
+connector (once an hour at most until it is, then once a day), then a command run before each tool sends
+inlinr.com the repository's address, its branch and the path of an edited file, at most
 once a minute each, never a command nor a file's content. It needs an
 environment whose network allows inlinr.com, and counts no tokens, model or
-lines. Everywhere else that command does nothing.
+lines; an edit you refuse is still sent. Everywhere else that command does
+nothing.
 
 When the container does reach inlinr.com, this plugin also sends the
 session's own beats, with the session id in `x-inlinr-session` instead of a

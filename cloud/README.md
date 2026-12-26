@@ -42,12 +42,13 @@ threads where Claude Code only serves the tools
 hooks run, at `SessionStart` and `PreToolUse`: an `mcp_tool` one before an
 edit was tried in 0.4.0 and never reached the connector (checked on
 26/12/2026, in a thread opened with it). At the start, the first prints a
-line asking Claude to call the connector's `claim_session`, unless inlinr.com
-took a beat in the last 20 hours. Before a tool, the second sends the
+line asking Claude to call the connector's `claim_session`: once an hour
+at most until inlinr.com takes a beat, then 20 hours after that ask. Before a tool, the second sends the
 repository, its branch and an edited file's path, once a minute at most each,
-from a detached process so the tool never waits for the network. No token:
+from a detached process so the tool never waits for the network. No token, and
+one written in a remote's address is taken out:
 inlinr.com takes the beats of a claimed session by its id. The environment
-must allow inlinr.com.
+must allow inlinr.com. An edit refused afterwards is still sent.
 
 When inlinr.com's setup line also runs in the environment (its network must
 allow inlinr.com), it sends the session's own beats (tokens, model, branch
