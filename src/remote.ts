@@ -1,5 +1,6 @@
-const BARE_SECRET = /^[^/\\@:\s]+:[^/\\@\s]+@(?=[^/\\@:\s]+\.[^/\\@:\s]+[:/])/;
-const SECRET_PARAM = /^[^=]*(?:token|secret|passw|pwd|auth|key|sig)[^=]*=/i;
+const BARE_SECRET = /^[^/\\@:\s.]+:[^/\\@\s]+@(?=[^/\\@:\s]+\.[^/\\@:\s]+[:/])/;
+const SECRET_PARAM =
+  /[?&;](?:pat|[^=&;]*(?:token|secret|pass|pwd|auth|key|sig|jwt|cred)[^=&;]*)=[^&;]*/gi;
 
 /**
  * A git remote without what signs in to it, everything else kept as written.
@@ -13,8 +14,10 @@ const SECRET_PARAM = /^[^=]*(?:token|secret|passw|pwd|auth|key|sig)[^=]*=/i;
  *   `codecommit::eu-west-1://profile@repo`), and loses the password.
  * - A parameter named like a secret (`?private_token=…`) goes. The
  *   rest of the query stays: it can name the repository (`?p=b.git`).
+ *   What follows a `#` in a web address never does, and goes.
  * - `git@host:a/b` holds no secret; `user:token@host/a/b`, a web address
- *   without its scheme, does.
+ *   without its scheme, does. A dot in that user reads as a host
+ *   (`git.corp.fr:me@corp.fr/b` is an ssh remote), so it stays as written.
  */
 export function withoutCredentials(remote: string): string {
   const s = remote.trim();
@@ -31,14 +34,12 @@ export function withoutCredentials(remote: string): string {
     authority = rest.match(/^.*[^/]@/s)?.[0] ?? authority;
   }
   const at = authority.lastIndexOf("@");
-  const user = /(?:https?|ftps?)$/i.test(scheme)
-    ? ""
-    : authority.slice(0, Math.max(at, 0)).split(":")[0];
-  const address = rest.slice(at + 1).replace(/\?[^#]*/, (query) => {
-    const params = query.slice(1).split("&");
-    const kept = params.filter((p) => !SECRET_PARAM.test(p));
-    if (kept.length === params.length) return query;
-    return kept.length > 0 ? `?${kept.join("&")}` : "";
-  });
+  const web = /(?:https?|ftps?)$/i.test(scheme);
+  const user = web ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
+  const afterUser = rest.slice(at + 1);
+  const address = (web ? afterUser.replace(/#.*$/s, "") : afterUser).replace(
+    /\?[^#]*/,
+    (query) => query.replace(SECRET_PARAM, "").replace(/^[&;]/, "?"),
+  );
   return `${scheme}://${user ? `${user}@` : ""}${address}`;
 }

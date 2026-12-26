@@ -1012,7 +1012,7 @@ function hideNames(beats, hide) {
 }
 var MAX_BATCH = 1000;
 async function sendHeartbeats(apiUrl, as, beats) {
-  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : ("token" in as) ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
+  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : "token" in as ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
   let accepted = 0;
   let latest = null;
   for (let i = 0;i < beats.length; i += MAX_BATCH) {
@@ -1276,8 +1276,8 @@ import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, dirname as dirname2 } from "node:path";
 
 // src/remote.ts
-var BARE_SECRET = /^[^/\\@:\s]+:[^/\\@\s]+@(?=[^/\\@:\s]+\.[^/\\@:\s]+[:/])/;
-var SECRET_PARAM = /^[^=]*(?:token|secret|passw|pwd|auth|key|sig)[^=]*=/i;
+var BARE_SECRET = /^[^/\\@:\s.]+:[^/\\@\s]+@(?=[^/\\@:\s]+\.[^/\\@:\s]+[:/])/;
+var SECRET_PARAM = /[?&;](?:pat|[^=&;]*(?:token|secret|pass|pwd|auth|key|sig|jwt|cred)[^=&;]*)=[^&;]*/gi;
 function withoutCredentials(remote) {
   const s = remote.trim();
   const colon = s.indexOf("://");
@@ -1291,14 +1291,10 @@ function withoutCredentials(remote) {
     authority = rest.match(/^.*[^/]@/s)?.[0] ?? authority;
   }
   const at = authority.lastIndexOf("@");
-  const user = /(?:https?|ftps?)$/i.test(scheme) ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
-  const address = rest.slice(at + 1).replace(/\?[^#]*/, (query) => {
-    const params = query.slice(1).split("&");
-    const kept = params.filter((p) => !SECRET_PARAM.test(p));
-    if (kept.length === params.length)
-      return query;
-    return kept.length > 0 ? `?${kept.join("&")}` : "";
-  });
+  const web = /(?:https?|ftps?)$/i.test(scheme);
+  const user = web ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
+  const afterUser = rest.slice(at + 1);
+  const address = (web ? afterUser.replace(/#.*$/s, "") : afterUser).replace(/\?[^#]*/, (query) => query.replace(SECRET_PARAM, "").replace(/^[&;]/, "?"));
   return `${scheme}://${user ? `${user}@` : ""}${address}`;
 }
 
