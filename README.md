@@ -179,13 +179,11 @@ companion plugin `inlinr-cloud`:
    inlinr.com: until then its hooks fail ("MCP server 'inlinr' not
    connected") and nothing is tracked.
 
-`inlinr-cloud` declares the connector (`cloud/.mcp.json`, the remote
+`inlinr-cloud` (0.3.0) declares the connector (`cloud/.mcp.json`, the remote
 server `https://inlinr.com/api/mcp`) and has `mcp_tool` hooks that call its
 `record_activity`: on each prompt and when Claude stops, and after each Edit,
 Write or MultiEdit (the file's path, its GitHub repository, its line counts;
-never its content). Before each of these edits, a hook sends the path alone, a
-trial for threads where the others do not run. claude.ai makes those calls,
-not the container, so the
+never its content). claude.ai makes those calls, not the container, so the
 session is tracked even when its environment's network access does not allow
 inlinr.com, which is the default. A connector added by hand (a custom
 connector named `inlinr`) is the same connector: claude.ai attaches it to

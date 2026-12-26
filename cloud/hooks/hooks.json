@@ -9,32 +9,11 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.0",
+              "plugin": "inlinr-cloud/0.4.1",
               "event": "prompt",
               "cwd": "${cwd}"
             },
             "timeout": 3
-          }
-        ]
-      }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "hooks": [
-          {
-            "type": "mcp_tool",
-            "server": "inlinr",
-            "tool": "record_activity",
-            "input": {
-              "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.0",
-              "event": "edit",
-              "cwd": "${cwd}",
-              "file": "${tool_input.file_path}"
-            },
-            "timeout": 3,
-            "onFailure": "continue"
           }
         ]
       }
@@ -49,7 +28,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.0",
+              "plugin": "inlinr-cloud/0.4.1",
               "event": "edit",
               "cwd": "${cwd}",
               "file": "${tool_input.file_path}",
@@ -71,7 +50,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.0",
+              "plugin": "inlinr-cloud/0.4.1",
               "event": "stop",
               "cwd": "${cwd}"
             },
