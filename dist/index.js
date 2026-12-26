@@ -1012,7 +1012,7 @@ function hideNames(beats, hide) {
 }
 var MAX_BATCH = 1000;
 async function sendHeartbeats(apiUrl, as, beats) {
-  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : "token" in as ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
+  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : ("token" in as) ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
   let accepted = 0;
   let latest = null;
   for (let i = 0;i < beats.length; i += MAX_BATCH) {
@@ -1153,7 +1153,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.12.0";
+var VERSION = "0.12.1";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
@@ -1274,6 +1274,29 @@ async function activate(config, {
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, dirname as dirname2 } from "node:path";
+
+// src/remote.ts
+function withoutCredentials(remote) {
+  const s = remote.trim();
+  const colon = s.indexOf("://");
+  if (colon === -1) {
+    return s.replace(/^[^/\\@:\s.]+:[^/\\@\s]+@(?=[^/\\@\s]+[:/])/, "");
+  }
+  const scheme = s.slice(0, colon);
+  const web = /(?:https?|ftps?)$/i.test(scheme);
+  const rest = s.slice(colon + 3);
+  const end = rest.search(/[/?#]/);
+  let authority = end === -1 ? rest : rest.slice(0, end);
+  if (!authority.includes("@") && /^[^[\]:]*:\D/.test(authority)) {
+    authority = rest.slice(0, rest.lastIndexOf("@") + 1) || authority;
+  }
+  const at = authority.lastIndexOf("@");
+  const user = web ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
+  const address = rest.slice(at + 1);
+  return `${scheme}://${user ? `${user}@` : ""}${web ? address.replace(/[?#].*$/s, "") : address}`;
+}
+
+// src/repo.ts
 function git(cwd, args) {
   try {
     return execFileSync2("git", args, {
@@ -1297,7 +1320,7 @@ function repoResolver() {
     const root = git(dir, ["rev-parse", "--show-toplevel"]);
     if (!root)
       return null;
-    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
+    const remote = withoutCredentials(git(root, ["remote", "get-url", "origin"]) || firstRemote(root));
     const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename2(root);
     if (!remote && !project)
       return null;

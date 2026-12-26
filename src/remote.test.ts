@@ -1,0 +1,32 @@
+import { describe, expect, test } from "bun:test";
+import { withoutCredentials } from "./remote";
+
+describe("withoutCredentials", () => {
+  test.each([
+    ["https://me:s3cret@host.dev/a/b.git", "https://host.dev/a/b.git"],
+    ["https://s3cret@github.com/a/b", "https://github.com/a/b"],
+    ["https://me@corp.fr:s3cret@host.dev/a/b", "https://host.dev/a/b"],
+    ["https://me:ab/s3cret@host.dev/a/b", "https://host.dev/a/b"],
+    [
+      "https://host.dev/a/b.git?private_token=s3cret",
+      "https://host.dev/a/b.git",
+    ],
+    ["ssh://git:s3cret@host.dev:2222/a/b", "ssh://git@host.dev:2222/a/b"],
+    ["me:s3cret@host.dev/a/b", "host.dev/a/b"],
+  ])("takes the secret out of %s", (remote, expected) => {
+    expect(withoutCredentials(remote)).toBe(expected);
+  });
+
+  test.each([
+    "https://github.com/a/b.git",
+    "https://host.dev:8443/@scope/b",
+    "ssh://git@host.dev:2222/a/b.git",
+    "git@github.com-work:a/b.git",
+    "codecommit::eu-west-1://profile@repo",
+    "/home/me/code/b",
+    "C:\\Users\\me@corp\\b",
+    "",
+  ])("leaves %s as it is", (remote) => {
+    expect(withoutCredentials(remote)).toBe(remote);
+  });
+});

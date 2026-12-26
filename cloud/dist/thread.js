@@ -96,7 +96,7 @@ function hideNames(beats, hide) {
 }
 var MAX_BATCH = 1000;
 async function sendHeartbeats(apiUrl, as, beats) {
-  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : "token" in as ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
+  const auth = typeof as === "string" ? { authorization: `Bearer ${as}` } : ("token" in as) ? { authorization: `Bearer ${as.token}` } : { "x-inlinr-session": as.session };
   let accepted = 0;
   let latest = null;
   for (let i = 0;i < beats.length; i += MAX_BATCH) {
@@ -236,6 +236,29 @@ var SYNC_LOCK_STALE_MS = 5 * 60 * 1000;
 import { execFileSync } from "node:child_process";
 import { existsSync as existsSync2, statSync as statSync2 } from "node:fs";
 import { basename, dirname } from "node:path";
+
+// src/remote.ts
+function withoutCredentials(remote) {
+  const s = remote.trim();
+  const colon = s.indexOf("://");
+  if (colon === -1) {
+    return s.replace(/^[^/\\@:\s.]+:[^/\\@\s]+@(?=[^/\\@\s]+[:/])/, "");
+  }
+  const scheme = s.slice(0, colon);
+  const web = /(?:https?|ftps?)$/i.test(scheme);
+  const rest = s.slice(colon + 3);
+  const end = rest.search(/[/?#]/);
+  let authority = end === -1 ? rest : rest.slice(0, end);
+  if (!authority.includes("@") && /^[^[\]:]*:\D/.test(authority)) {
+    authority = rest.slice(0, rest.lastIndexOf("@") + 1) || authority;
+  }
+  const at = authority.lastIndexOf("@");
+  const user = web ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
+  const address = rest.slice(at + 1);
+  return `${scheme}://${user ? `${user}@` : ""}${web ? address.replace(/[?#].*$/s, "") : address}`;
+}
+
+// src/repo.ts
 function git(cwd, args) {
   try {
     return execFileSync("git", args, {
@@ -259,7 +282,7 @@ function repoResolver() {
     const root = git(dir, ["rev-parse", "--show-toplevel"]);
     if (!root)
       return null;
-    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
+    const remote = withoutCredentials(git(root, ["remote", "get-url", "origin"]) || firstRemote(root));
     const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename(root);
     if (!remote && !project)
       return null;
@@ -334,7 +357,7 @@ function toolPaths(message) {
 }
 
 // src/cloud-thread.ts
-var PLUGIN = "inlinr-cloud/0.5.0";
+var PLUGIN = "inlinr-cloud/0.5.1";
 var CLAIM_MS = 20 * 60 * 60 * 1000;
 var ASK_MS = 60 * 60 * 1000;
 var REACH_MS = 15 * 60 * 1000;
@@ -379,7 +402,7 @@ ${entity}` : repo.root;
     type: edited ? "file" : "app",
     time: Math.floor(now / 1000),
     category: edited ? "coding" : "ai-coding",
-    project_git_remote: withoutCredentials(repo.remote),
+    project_git_remote: repo.remote,
     ...repo.branch ? { branch: repo.branch } : {},
     editor: "claude-code",
     plugin: PLUGIN,
@@ -390,9 +413,6 @@ ${entity}` : repo.root;
 }
 function withRemote(repo) {
   return repo?.remote ? repo : null;
-}
-function withoutCredentials(remote) {
-  return remote.replace(/^(https?:\/\/)[^/]*@/i, "$1");
 }
 var THREAD = "cloud-thread.json";
 var CLAIM = "cloud-claim.json";
