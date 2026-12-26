@@ -190,6 +190,16 @@ connector named `inlinr`) is the same connector: claude.ai attaches it to
 `inlinr-cloud` instead of adding a second. The zip inlinr.com serves holds the
 same hooks without `.mcp.json`.
 
+Some threads of a Claude project run Claude outside the container, which only
+serves its tools (`CLAUDE_CODE_MCP_SERVE_CHILD=1`), and those hooks never reach
+the connector there. Since 0.5.0, `inlinr-cloud` tracks these threads another
+way: at the start it asks Claude to link the thread to your account through the
+connector (once a day at most), then a command run before each tool sends
+inlinr.com the repository, its branch and the path of an edited file, at most
+once a minute each, never a command nor a file's content. It needs an
+environment whose network allows inlinr.com, and counts no tokens, model or
+lines. Everywhere else that command does nothing.
+
 When the container does reach inlinr.com, this plugin also sends the
 session's own beats, with the session id in `x-inlinr-session` instead of a
 token; they add tokens, the model and the branch, and inlinr.com keeps them

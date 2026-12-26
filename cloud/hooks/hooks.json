@@ -1,5 +1,28 @@
 {
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_MCP_SERVE_CHILD\" != 1 ] || node \"${CLAUDE_PLUGIN_ROOT}/dist/thread.js\" start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ \"$CLAUDE_CODE_MCP_SERVE_CHILD\" != 1 ] || node \"${CLAUDE_PLUGIN_ROOT}/dist/thread.js\" tool",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [
@@ -9,7 +32,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.1",
+              "plugin": "inlinr-cloud/0.5.0",
               "event": "prompt",
               "cwd": "${cwd}"
             },
@@ -28,7 +51,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.1",
+              "plugin": "inlinr-cloud/0.5.0",
               "event": "edit",
               "cwd": "${cwd}",
               "file": "${tool_input.file_path}",
@@ -50,7 +73,7 @@
             "tool": "record_activity",
             "input": {
               "session_id": "${session_id}",
-              "plugin": "inlinr-cloud/0.4.1",
+              "plugin": "inlinr-cloud/0.5.0",
               "event": "stop",
               "cwd": "${cwd}"
             },
