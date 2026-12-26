@@ -185,12 +185,11 @@ server `https://inlinr.com/api/mcp`) and has `mcp_tool` hooks that call its
 Write or MultiEdit (the file's path, its GitHub repository, its line counts;
 never its content). Before each of these edits, a hook sends the path alone, a
 trial for threads where the others do not run. claude.ai makes those calls,
-not the container, so the
-session is tracked even when its environment's network access does not allow
-inlinr.com, which is the default. A connector added by hand (a custom
+not the container, so the session is tracked even when its environment's
+network access does not allow inlinr.com, which is the default. A connector added by hand (a custom
 connector named `inlinr`) is the same connector: claude.ai attaches it to
 `inlinr-cloud` instead of adding a second. The zip inlinr.com serves holds the
-same hooks without `.mcp.json`.
+same hooks without `.mcp.json` nor that trial.
 
 When the container does reach inlinr.com, this plugin also sends the
 session's own beats, with the session id in `x-inlinr-session` instead of a
