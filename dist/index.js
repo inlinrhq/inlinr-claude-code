@@ -1153,7 +1153,7 @@ async function reportError(context, err, opts) {
 }
 
 // src/version.ts
-var VERSION = "0.12.0";
+var VERSION = "0.12.1";
 
 // src/failure.ts
 var logPath = () => join6(configDir(), "claude-code.log");
@@ -1274,6 +1274,31 @@ async function activate(config, {
 import { execFileSync as execFileSync2 } from "node:child_process";
 import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, dirname as dirname2 } from "node:path";
+
+// src/remote.ts
+var BARE_SECRET = /^[^/\\@:\s.]+:[^/\\@\s]+@(?=[^/\\@:\s]+\.[^/\\@:\s]+[:/])/;
+var SECRET_PARAM = /[?&;](?:pat|[^=&;]*(?:token|secret|pass|pwd|auth|key|sig|jwt|cred)[^=&;]*)=[^&;]*/gi;
+function withoutCredentials(remote) {
+  const s = remote.trim();
+  const colon = s.indexOf("://");
+  if (colon === -1)
+    return s.replace(BARE_SECRET, "");
+  const scheme = s.slice(0, colon);
+  const rest = s.slice(colon + 3);
+  const end = rest.search(/[/?#]/);
+  let authority = end === -1 ? rest : rest.slice(0, end);
+  if (!authority.includes("@") && /^[^[\]:]*:(?!\d*$)/.test(authority)) {
+    authority = rest.match(/^.*[^/]@/s)?.[0] ?? authority;
+  }
+  const at = authority.lastIndexOf("@");
+  const web = /(?:https?|ftps?)$/i.test(scheme);
+  const user = web ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
+  const afterUser = rest.slice(at + 1);
+  const address = (web ? afterUser.replace(/#.*$/s, "") : afterUser).replace(/\?[^#]*/, (query) => query.replace(SECRET_PARAM, "").replace(/^[&;]/, "?"));
+  return `${scheme}://${user ? `${user}@` : ""}${address}`;
+}
+
+// src/repo.ts
 function git(cwd, args) {
   try {
     return execFileSync2("git", args, {
@@ -1297,7 +1322,7 @@ function repoResolver() {
     const root = git(dir, ["rev-parse", "--show-toplevel"]);
     if (!root)
       return null;
-    const remote = git(root, ["remote", "get-url", "origin"]) || firstRemote(root);
+    const remote = withoutCredentials(git(root, ["remote", "get-url", "origin"]) || firstRemote(root));
     const project = remote ? undefined : isTemporaryRoot(root) ? SCRATCH_PROJECT : basename2(root);
     if (!remote && !project)
       return null;
