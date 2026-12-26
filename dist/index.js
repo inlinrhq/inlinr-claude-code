@@ -1276,24 +1276,30 @@ import { existsSync as existsSync3, statSync as statSync3 } from "node:fs";
 import { basename as basename2, dirname as dirname2 } from "node:path";
 
 // src/remote.ts
+var BARE_SECRET = /^[^/\\@:\s]+:[^/\\@\s]+@(?=[^/\\@:\s]+\.[^/\\@:\s]+[:/])/;
+var SECRET_PARAM = /^[^=]*(?:token|secret|passw|pwd|auth|key|sig)[^=]*=/i;
 function withoutCredentials(remote) {
   const s = remote.trim();
   const colon = s.indexOf("://");
-  if (colon === -1) {
-    return s.replace(/^[^/\\@:\s.]+:[^/\\@\s]+@(?=[^/\\@\s]+[:/])/, "");
-  }
+  if (colon === -1)
+    return s.replace(BARE_SECRET, "");
   const scheme = s.slice(0, colon);
-  const web = /(?:https?|ftps?)$/i.test(scheme);
   const rest = s.slice(colon + 3);
   const end = rest.search(/[/?#]/);
   let authority = end === -1 ? rest : rest.slice(0, end);
-  if (!authority.includes("@") && /^[^[\]:]*:\D/.test(authority)) {
-    authority = rest.slice(0, rest.lastIndexOf("@") + 1) || authority;
+  if (!authority.includes("@") && /^[^[\]:]*:(?!\d*$)/.test(authority)) {
+    authority = rest.match(/^.*[^/]@/s)?.[0] ?? authority;
   }
   const at = authority.lastIndexOf("@");
-  const user = web ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
-  const address = rest.slice(at + 1);
-  return `${scheme}://${user ? `${user}@` : ""}${web ? address.replace(/[?#].*$/s, "") : address}`;
+  const user = /(?:https?|ftps?)$/i.test(scheme) ? "" : authority.slice(0, Math.max(at, 0)).split(":")[0];
+  const address = rest.slice(at + 1).replace(/\?[^#]*/, (query) => {
+    const params = query.slice(1).split("&");
+    const kept = params.filter((p) => !SECRET_PARAM.test(p));
+    if (kept.length === params.length)
+      return query;
+    return kept.length > 0 ? `?${kept.join("&")}` : "";
+  });
+  return `${scheme}://${user ? `${user}@` : ""}${address}`;
 }
 
 // src/repo.ts
