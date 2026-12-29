@@ -155,8 +155,8 @@ Aucun contrôle ne tient ces règles ici : elles se vérifient en relecture.
 - `ci.yml` fige la version de Bun, celle qui a construit `dist/`,
   `plugin/dist/` et `cloud/dist/` : une autre écrit ces fichiers un peu
   autrement. Avec un autre Bun sur la machine :
-  `bunx bun@<version> run build`. Changer de version change donc `dist/`,
-  et la PR attend le mot de Thibault.
+  `bunx bun@<version> run build`. Changer de version peut donc changer `dist/`,
+  et la PR attend alors le mot de Thibault.
   `bunfig.toml` fait attendre sept jours une nouvelle version d'un paquet.
 - Il n'y a ni workflow de release ni tag : **un merge sur `main` est la
   sortie**. La place de marché sert `plugin/` de `main` (`autoUpdate`), et les
