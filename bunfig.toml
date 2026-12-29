@@ -1,0 +1,5 @@
+[install]
+# Seven days before a new version, in seconds. An advisory's fix goes
+# around it: bun audit fix does alone, bun add and bun update with
+# --minimum-release-age=0 on that one command.
+minimumReleaseAge = 604800

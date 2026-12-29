@@ -143,19 +143,21 @@ Aucun contrôle ne tient ces règles ici : elles se vérifient en relecture.
   le budget de l'organisation (3 000 par mois, pour inlinr-web).
 - La CI (`ci.yml`) tourne sur les PR seulement, en un seul job, jamais sur un
   push vers `main` : `main` n'est vérifié que par la PR. Elle tourne à chaque
-  push sur une PR, brouillon compris (ni filtre sur les brouillons ni
-  `timeout-minutes` ; un push annule le run en cours). `strip-credit.yml`
+  push sur une PR, brouillon compris (un push annule le run en cours). `strip-credit.yml`
   part aussi, brouillon compris, quand le corps porte un crédit. Aucune
   tâche planifiée dans GitHub Actions.
 - Chaque job a un `timeout-minutes`, pour qu'un test bloqué ne brûle pas
-  les 6 heures par défaut : c'est l'écart au 24/11 dit plus haut (`ci.yml` ; `strip-credit.yml`
-  a le sien).
+  les 6 heures par défaut.
 - Un job qui tient un jeton de publication fige ses outils : les actions
   par leur commit, la version de bun ou de Go, les outils de publication par
   le lockfile. Sans objet ici tant qu'aucun
   workflow ne tient de jeton de publication : la sortie est un merge.
-- Écart au 26/12 : `ci.yml` prend `bun-version: latest`, à figer à la
-  prochaine passe de dépendances.
+- `ci.yml` fige la version de Bun, celle qui a construit `dist/`,
+  `plugin/dist/` et `cloud/dist/` : une autre écrit ces fichiers un peu
+  autrement. Avec un autre Bun sur la machine :
+  `bunx bun@<version> run build`. Changer de version peut donc changer `dist/`,
+  et la PR attend alors le mot de Thibault.
+  `bunfig.toml` fait attendre sept jours une nouvelle version d'un paquet.
 - Il n'y a ni workflow de release ni tag : **un merge sur `main` est la
   sortie**. La place de marché sert `plugin/` de `main` (`autoUpdate`), et les
   hooks de dépôt d'avant la 0.8.1 téléchargent `dist/index.js` de `main`.
