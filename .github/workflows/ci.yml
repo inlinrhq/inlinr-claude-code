@@ -12,12 +12,15 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
+      # The version that built the committed bundles: another one writes
+      # them slightly differently, and "dist/ matches src/" fails.
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
 
       - run: bun install --frozen-lockfile
 
